@@ -2,7 +2,8 @@
 
 This independent Go 1.27 module is `github.com/razzie-cloud/chess`. Keep its
 source here, coordination in the parent, and Swarm configuration in `infra`.
-The design and phased implementation evidence live in `docs/plans/`.
+See `docs/reference.md` for service behavior and `docs/verification.md` for
+validation evidence.
 
 PostgreSQL is authoritative for matches, grants, guest sessions, puzzle
 definitions, completed progress and pending bot jobs. Puzzle play is stateless: replay every
@@ -10,7 +11,7 @@ submitted decision from the immutable proof and verify the complete board set;
 never trust client FENs, completion flags or omitted defenses. No Redis, game
 registry, sticky sessions or puzzle runtime solver. Bot matches dispatch durable
 PostgreSQL jobs to the separate bounded `cmd/stockfish-server` worker. Read
-`docs/plans/2026-11-26-stockfish-bot.md` before changing bot jobs, callbacks or
+`docs/stockfish.md` before changing bot jobs, callbacks or
 resource limits; keep callbacks on their private listener and validate revision,
 seat and legality under the match lock. Bot matches must never gain guest grants.
 Use pgx/database/sql, go-rel and append-only Goose migrations. Lock a match before

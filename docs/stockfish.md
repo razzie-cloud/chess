@@ -1,8 +1,7 @@
 # Stockfish bot server and Chess integration
 
-Implemented locally on 26 November 2026. The worker is a separate executable and
-container built from this repository. Publication and production rollout remain
-operator actions. See [verification](../verification.md#stockfish-bots--26-november-2026).
+The private Stockfish worker is a separate executable and container built from
+this repository. See the [worker verification record](verification.md#stockfish-bots--26-november-2026).
 
 ## Execution and resource budget
 
@@ -153,8 +152,8 @@ Viewing links, exports, resignation and deletion keep their usual behavior.
 Custom-position validation and error rendering retain opponent and difficulty.
 Bot choices are disabled when Chess has no `BOT_URL`; existing bot matches remain
 readable until the operator re-enables dispatch. See the
-[desktop preview](../screenshots/setup-bot-light-1440.png) and
-[mobile dark preview](../screenshots/setup-bot-dark-390.png).
+[desktop preview](screenshots/setup-bot-light-1440.png) and
+[mobile dark preview](screenshots/setup-bot-dark-390.png).
 
 ## Run locally
 
@@ -179,7 +178,7 @@ install Stockfish and set `STOCKFISH_PATH` if different from
 Chess needs `BOT_URL` (full `/jobs` URL), the same `BOT_WEBHOOK_URL` and credential,
 and optional `BOT_PORT`. Existing Chess database/Gateway settings still apply.
 
-For Swarm, the production `infra/docker-stack.yml` now includes a private worker
+For Swarm, the production `infra/docker-stack.yml` includes a private worker
 with one replica, stop-first updates and hard 1.25 CPU / 512 MiB limits. The Chess
 release workflow publishes `ghcr.io/razzie-cloud/chess-stockfish` from
 `Dockerfile.bot` beside the ordinary Chess image, using the same `CHESS_IMAGE_TAG`.
@@ -196,7 +195,7 @@ output. Production does not need the local `CHESS_BOT_TOKEN` setting in `.env`.
 published through Caddy. Both Chess replicas coordinate dispatch and callbacks
 through PostgreSQL, and worker readiness participates in deployment acceptance.
 See infra's `docs/operations.md#chess-stockfish-worker` for release and secret
-lifecycle details. No production deployment was performed while preparing this.
+lifecycle details.
 
 The Debian Stockfish package includes its NNUE data and GPL notices. The worker
 image includes those notices and the matching Chess dependency licenses. If

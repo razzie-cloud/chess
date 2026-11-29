@@ -26,9 +26,8 @@ commits/image are not published yet. Publish component commits before publishing
 the parent pin, and verify the image before selecting a deployment tag. Source
 integration does not deploy the replacement for legacy RazChess.
 
-The [design contract](docs/plans/2026-11-24-chess-design.md) and
-[phased implementation evidence](docs/plans/2026-11-24-chess-implementation.md)
-are maintained with this service.
+See the [service reference](docs/reference.md) and
+[verification record](docs/verification.md).
 
 ## Run locally
 
@@ -89,4 +88,4 @@ bot turns and validates webhook moves transactionally. Build the worker with
 repository's ordinary `docker compose up --build -d` for a 1.25 CPU / 512 MiB
 setup. Its main stack includes the worker; set a random 32+ character
 `CHESS_BOT_TOKEN` in the parent's ignored `.env` before starting.
-See [configuration, API and design](docs/plans/2026-11-26-stockfish-bot.md).
+See [worker configuration and API](docs/stockfish.md).

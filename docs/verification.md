@@ -1,10 +1,9 @@
 # Chess implementation verification
 
-Completed locally on 24–25 November 2026. The
-[phased implementation record](plans/2026-11-24-chess-implementation.md)
-maps the design's phases to the delivered source. This file records service
-checks; [platform verification](platform-verification.md) records Compose,
-Swarm, broker policies, helper fixtures, tag selection and Caddy validation.
+The [service reference](reference.md) describes Chess's current behavior.
+This file records service checks. [Platform verification](platform-verification.md)
+records Compose, Swarm, broker policies, helper fixtures, tag selection and Caddy
+validation.
 [Live acceptance](live-acceptance.md) separately records real Gateway sessions,
 virtual passkeys, anonymous guest play, round-robin replicas, restarts and sign-out.
 
@@ -536,7 +535,7 @@ Docker context, remote, image publication or deployment was changed.
 ## Stockfish bots — 26 November 2026
 
 The private `cmd/stockfish-server` worker and all three match creators now support
-five immutable bot difficulties. The [design/API/run guide](plans/2026-11-26-stockfish-bot.md)
+five immutable bot difficulties. The [worker reference](stockfish.md)
 records queue bounds, durable retries, callback authorization and deployment setup.
 
 Validation used an isolated PostgreSQL container on loopback port 55439, its own

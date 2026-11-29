@@ -86,6 +86,15 @@ responses update only the state fragment. Stale writes return 409, invalid or
 non-prescribed moves 422, unavailable storage 503 and unavailable capabilities
 404. The bridge preserves the board on errors and stops after access expires.
 
+Move forms send `uci`, `revision` and a client-generated `request_id`. The
+store locks the match row before checking current access and looking up a
+receipt. An authorized, identical retry can return the committed result even
+if its revision is now stale. A new move must match the current revision and
+acting seat. The transaction writes the canonical move and resulting position
+together with the match revision, outcome and receipt. Deletion cascades to
+the match's moves, capabilities, guest sessions and presence records. Creation
+receipts retain a minimal tombstone so a retry cannot recreate a deleted match.
+
 ## Rules, editor and exports
 
 Runtime moves are strict UCI. Castling is stored as king-to-own-rook; ordinary
@@ -125,8 +134,10 @@ rendering. Limits are explicit and never silently truncate a game:
 
 The script policy permits only local external scripts. chessboard.js requires
 local jQuery and dynamic style attributes; CSP allows those style attributes
-while retaining strict script restrictions. No runtime CDN, engine or solver is
-used. Feedback tones respect browser audio permission and reduced motion.
+while retaining strict script restrictions. The browser loads embedded assets
+and mate proofs are prepared offline. Bot searches run in the private
+[Stockfish worker](stockfish.md). Feedback tones respect browser audio permission
+and reduced motion.
 
 ## Release
 
@@ -139,10 +150,10 @@ used. Feedback tones respect browser audio permission and reduced motion.
 3. Select `CHESS_IMAGE_TAG` in the ignored operator environment after verifying
    image publication. Prepare DNS/TLS for both Chess hostnames and back up the
    complete new PostgreSQL database plus old RazChess Valkey state.
-4. At separately authorized cutover, explicitly stop/remove the legacy RazChess
-   service before routing `chess.<DOMAIN>` to the core service. Stack deployment
-   does not prune it automatically. The legacy extra YAML is removed from source
-   discovery, but its broker grant is retained for the rollback window.
+4. At separately authorized cutover, apply the infra extra stack first to move
+   any legacy RazChess advertisement from `chess.<DOMAIN>` to `razchess.<DOMAIN>`.
+   Retain the RazChess service, broker grant and Valkey data. See the infra
+   operations guide for the complete cutover and rollback sequence.
 5. Verify SSO, guest/view routes and readiness on the actual environment. The core
    service targets two replicas sharing PostgreSQL without sticky routing.
 

@@ -45,8 +45,8 @@ must be checkmate, and global fork/line counts are recomputed. The runtime never
 searches and never receives a remaining solution from a browser.
 
 Gameplay also accepts any legal immediate checkmate at a solver decision,
-including a different mating piece or an earlier mate. The actual move and
-resulting position are saved; other defense branches still require completion.
+including a different mating piece or an earlier mate. The returned state
+contains the actual move and resulting position. Other defense branches still require completion.
 Non-mating moves must match the prepared solution. This runtime rule does not
 change published definitions, their digests or existing progress.
 
@@ -87,8 +87,9 @@ immutable digests, and fails on a conflicting existing slot. Concurrent/repeated
 imports do not duplicate records or overwrite progress; omitted editions remain
 in the database. No content tool connects to a database or network.
 
-Personal progress uses PostgreSQL `BIT(256)` and atomic `set_bit` updates. Attempt
-completion and the bit update commit together after every required branch mates.
-Restarting/ending attempts and repeated solves never clear bits. Branch histories
-remain distinct even when positions transpose; transition receipts are keyed by
-attempt, branch and canonical source path, including automatic defense moves.
+Each move submits the complete decision history and every resulting board.
+Chess independently replays the decisions, validates the current positions and
+requires every defense branch to reach mate. Branch histories remain distinct
+even when positions transpose. Personal completion uses PostgreSQL `BIT(256)`
+and an atomic `set_bit` update after the full proof succeeds. Reloading starts
+from the initial position and retains the completion bit.
