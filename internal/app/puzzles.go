@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net/http"
@@ -12,11 +13,12 @@ import (
 	"github.com/razzie-cloud/chess/internal/game"
 	"github.com/razzie-cloud/chess/internal/puzzle"
 	"github.com/razzie-cloud/chess/internal/store"
+	"github.com/razzie-cloud/chess/internal/web"
 )
 
 type PuzzleView struct {
-	Collections                                  []store.PuzzleCollection
-	Collection                                   *store.PuzzleCollection
+	Collections                                  []collectionView
+	Collection                                   *collectionView
 	State                                        puzzle.PlayState
 	Branches                                     []BranchView
 	Slot, Mate                                   int
@@ -24,7 +26,13 @@ type PuzzleView struct {
 	Done                                         bool
 	ActiveBranches, CompletedLines               int
 }
+type collectionView struct {
+	web.Language
+	store.PuzzleCollection
+}
+
 type BranchView struct {
+	web.Language
 	puzzle.Board
 	Solver, Base, PathJSON, Label, CheckSquare, Turn string
 	Legal                                            []string
@@ -68,11 +76,22 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := PuzzleView{Collections: all}
+	v := PuzzleView{}
+	for _, collection := range all {
+		if collection.ID == razchessCollection {
+			collection.Title = p.T(collection.Title)
+			collection.Description = p.T(collection.Description)
+			for i := range collection.Slots {
+				slot := &collection.Slots[i]
+				slot.Title = puzzleTitle(p.Language, collection.ID, slot.Title, slot.Slot)
+			}
+		}
+		v.Collections = append(v.Collections, collectionView{Language: p.Language, PuzzleCollection: collection})
+	}
 	if id := r.PathValue("collection"); id != "" {
-		for i := range all {
-			if all[i].ID == id {
-				v.Collection = &all[i]
+		for i := range v.Collections {
+			if v.Collections[i].ID == id {
+				v.Collection = &v.Collections[i]
 				break
 			}
 		}
@@ -84,11 +103,23 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 	p.Puzzle = v
 	s.render(w, r, "collections", p, 200)
 }
+
+const razchessCollection = "razchess-mates-v1"
+
+func puzzleTitle(locale web.Language, collection, title string, slot int) string {
+	const format = "Mate challenge %d"
+	if collection == razchessCollection && title == fmt.Sprintf(format, slot+1) {
+		return locale.T(format, slot+1)
+	}
+	return title
+}
+
 func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.PlayState) (Page, error) {
-	p := s.page(r, d.Title)
+	p := s.page(r, "")
 	collection := r.PathValue("collection")
+	p.Title = puzzleTitle(p.Language, collection, d.Title, d.Slot)
 	p.Base = "/puzzles/" + collection + "/" + strconv.Itoa(d.Slot)
-	v := PuzzleView{Title: d.Title, Mate: d.Mate, Solver: d.Solver, Digest: d.Digest, Slot: d.Slot, CollectionID: collection, State: state}
+	v := PuzzleView{Title: p.Title, Mate: d.Mate, Solver: d.Solver, Digest: d.Digest, Slot: d.Slot, CollectionID: collection, State: state}
 	all, err := s.store.Collections(r.Context(), p.User.ID)
 	if err != nil {
 		return p, err
@@ -115,7 +146,7 @@ func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.P
 		}
 	}
 	for _, b := range state.Boards {
-		branch := BranchView{Board: b, Solver: d.Solver, Base: p.Base}
+		branch := BranchView{Language: p.Language, Board: b, Solver: d.Solver, Base: p.Base}
 		path, _ := json.Marshal(b.Path)
 		branch.PathJSON = string(path)
 		if b.Done {
@@ -124,7 +155,7 @@ func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.P
 			v.ActiveBranches++
 		}
 		if len(b.Path) == 0 {
-			branch.Label = "Starting position"
+			branch.Label = p.T("Starting position")
 		} else if g, e := game.Replay(d.FEN, b.Path, false); e == nil {
 			var labels []string
 			for _, m := range g.Moves {

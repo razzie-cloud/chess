@@ -23,11 +23,12 @@ import (
 )
 
 var (
-	ErrDenied   = errors.New("This match is no longer available or access has expired.")
-	ErrConflict = errors.New("The position changed. Refresh and try again.")
-	ErrPayload  = errors.New("This request was already used with different details.")
-	ErrInvalid  = errors.New("Invalid request.")
-	ErrDeleted  = errors.New("This match was deleted.")
+	ErrDenied      = errors.New("This match is no longer available or access has expired.")
+	ErrConflict    = errors.New("The position changed. Refresh and try again.")
+	ErrPayload     = errors.New("This request was already used with different details.")
+	ErrInvalid     = errors.New("Invalid request.")
+	ErrDeleted     = errors.New("This match was deleted.")
+	ErrPuzzleState = errors.New("Invalid puzzle state.")
 )
 
 type Store struct {
@@ -194,7 +195,7 @@ func (s *Store) Create(ctx context.Context, owner, request string, setup Setup) 
 		g, e = game.Replay(fen, nil, setup.Mode == "chess960")
 	}
 	if e != nil {
-		return out, fmt.Errorf("%w %s", ErrInvalid, e)
+		return out, fmt.Errorf("%w %w", ErrInvalid, e)
 	}
 	if g.Chess960 {
 		setup.Mode = "chess960"
@@ -469,7 +470,7 @@ func (s *Store) Mutate(ctx context.Context, id string, a Auth, in Mutation) (Sna
 		}
 		mv, er := g.Apply(in.Value)
 		if er != nil {
-			return out, "", fmt.Errorf("%w %s", ErrInvalid, er)
+			return out, "", fmt.Errorf("%w %w", ErrInvalid, er)
 		}
 		if _, e = tx.ExecContext(ctx, `INSERT INTO match_moves(match_id,ply,uci,san,fen,actor) VALUES($1,$2,$3,$4,$5,$6)`, id, len(moves)+1, mv.UCI, mv.SAN, mv.FEN, out.Role); e != nil {
 			return out, "", e

@@ -9,18 +9,22 @@
     if (!/^[a-f0-9]{64}$/.test(token)) {
       token = '';
       button.disabled = true;
-      message.textContent = 'Reopen the original playing link to continue.';
+      message.textContent = chessText('guestMissing');
     }
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
         const response = await fetch('/guest-sessions', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json'}, body: new URLSearchParams({token})});
-        if (!response.ok) throw new Error('This playing link is unavailable. Ask the creator for a current link.');
+        if (!response.ok) {
+          message.textContent = chessText('guestUnavailable');
+          button.disabled = false;
+          return;
+        }
         const result = await response.json();
         token = '';
         location.replace(result.url);
-      } catch (error) {
-        message.textContent = error.message;
+      } catch (_) {
+        message.textContent = chessText('guestInterrupted');
         button.disabled = false;
       }
     });

@@ -181,10 +181,10 @@ func (s *Server) writeGIF(w http.ResponseWriter, r *http.Request, g *game.Game) 
 		w.Header().Del("Content-Disposition")
 		switch {
 		case errors.Is(err, errGIFLimit):
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			localizedHTTPError(w, r, errGIFLimit.Error(), http.StatusUnprocessableEntity)
 		case errors.Is(err, errGIFBusy):
 			w.Header().Set("Retry-After", "2")
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			localizedHTTPError(w, r, errGIFBusy.Error(), http.StatusServiceUnavailable)
 		default:
 			s.fail(w, r, err)
 		}

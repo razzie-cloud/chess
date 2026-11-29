@@ -1,7 +1,6 @@
 package game
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -20,7 +19,7 @@ var tagPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 // scanned with explicit nesting limits but are not imported into match history.
 func ImportPGN(input string) (*Game, error) {
 	if len(input) > MaxPGNBytes {
-		return nil, errors.New("PGN exceeds 256 KiB")
+		return nil, inputError("PGN exceeds 256 KiB")
 	}
 	p := pgnScanner{text: input}
 	tags := map[string]string{}
@@ -36,11 +35,11 @@ func ImportPGN(input string) (*Game, error) {
 			return nil, err
 		}
 		if _, ok := tags[name]; ok {
-			return nil, fmt.Errorf("duplicate PGN tag %s", name)
+			return nil, inputError("duplicate PGN tag %s", name)
 		}
 		tags[name] = value
 		if len(tags) > 64 {
-			return nil, errors.New("too many PGN tags")
+			return nil, inputError("too many PGN tags")
 		}
 	}
 	initial := StartFEN
@@ -48,22 +47,22 @@ func ImportPGN(input string) (*Game, error) {
 		initial = fen
 	}
 	if tags["SetUp"] == "1" && tags["FEN"] == "" {
-		return nil, errors.New("SetUp 1 requires a FEN tag")
+		return nil, inputError("SetUp 1 requires a FEN tag")
 	}
 	if setup, ok := tags["SetUp"]; ok && setup != "0" && setup != "1" {
-		return nil, errors.New("SetUp tag must be 0 or 1")
+		return nil, inputError("SetUp tag must be 0 or 1")
 	}
 	if tags["SetUp"] == "0" && tags["FEN"] != "" && tags["FEN"] != StartFEN {
-		return nil, errors.New("SetUp 0 contradicts a nonstandard FEN tag")
+		return nil, inputError("SetUp 0 contradicts a nonstandard FEN tag")
 	}
 	variant := strings.ToLower(tags["Variant"])
 	chess960 := variant == "chess960" || variant == "fischerandom" || variant == "fischer random"
 	if variant != "" && variant != "standard" && !chess960 {
-		return nil, errors.New("unsupported PGN variant")
+		return nil, inputError("unsupported PGN variant")
 	}
 	g, err := New(initial, chess960)
 	if err != nil {
-		return nil, fmt.Errorf("PGN starting position: %w", err)
+		return nil, wrapInputError(err, "PGN starting position: %s")
 	}
 	g.Tags = tags
 	result := ""
@@ -78,23 +77,23 @@ func ImportPGN(input string) (*Game, error) {
 		switch input[p.at] {
 		case '(':
 			if result != "" && depth == 0 {
-				return nil, errors.New("variation follows final result")
+				return nil, inputError("variation follows final result")
 			}
 			depth++
 			p.at++
 			if depth > MaxVariationDepth {
-				return nil, errors.New("PGN variations exceed depth limit")
+				return nil, inputError("PGN variations exceed depth limit")
 			}
 			continue
 		case ')':
 			if depth == 0 {
-				return nil, errors.New("unmatched PGN variation end")
+				return nil, inputError("unmatched PGN variation end")
 			}
 			depth--
 			p.at++
 			continue
 		case '[':
-			return nil, errors.New("only one PGN game may be imported")
+			return nil, inputError("only one PGN game may be imported")
 		}
 		token, err := p.token()
 		if err != nil {
@@ -105,7 +104,7 @@ func ImportPGN(input string) (*Game, error) {
 		}
 		if strings.HasPrefix(token, "$") {
 			if len(token) < 2 || strings.Trim(token[1:], "0123456789") != "" {
-				return nil, errors.New("invalid PGN annotation")
+				return nil, inputError("invalid PGN annotation")
 			}
 			continue
 		}
@@ -128,47 +127,47 @@ func ImportPGN(input string) (*Game, error) {
 		}
 		if validResult(token) {
 			if result != "" {
-				return nil, errors.New("PGN must have exactly one final result marker")
+				return nil, inputError("PGN must have exactly one final result marker")
 			}
 			result = token
 			continue
 		}
 		if result != "" {
-			return nil, errors.New("moves follow the final PGN result marker")
+			return nil, inputError("moves follow the final PGN result marker")
 		}
 		if g.Result != "*" {
-			return nil, fmt.Errorf("move %d continues after %s", len(g.Moves)+1, g.Reason)
+			return nil, inputError("move %d continues after %s", len(g.Moves)+1, EndReason(g.Reason))
 		}
 		if !sanPattern.MatchString(token) {
-			return nil, fmt.Errorf("move %d has invalid notation: %s", len(g.Moves)+1, token)
+			return nil, inputError("move %d has invalid notation: %s", len(g.Moves)+1, token)
 		}
 		san := strings.TrimRight(token, "!?")
 		m, err := g.Board.ParseMove(san)
 		if err != nil {
-			return nil, fmt.Errorf("move %d is illegal or ambiguous: %s", len(g.Moves)+1, token)
+			return nil, inputError("move %d is illegal or ambiguous: %s", len(g.Moves)+1, token)
 		}
 		canonical := m.San(g.Board)
 		if (strings.HasSuffix(san, "#") && !strings.HasSuffix(canonical, "#")) || (strings.HasSuffix(san, "+") && !strings.HasSuffix(canonical, "+") && !strings.HasSuffix(canonical, "#")) {
-			return nil, fmt.Errorf("move %d incorrectly claims check or checkmate: %s", len(g.Moves)+1, token)
+			return nil, inputError("move %d incorrectly claims check or checkmate: %s", len(g.Moves)+1, token)
 		}
 		if strings.TrimRight(strings.ReplaceAll(san, "0", "O"), "+#") != strings.TrimRight(canonical, "+#") {
-			return nil, fmt.Errorf("move %d is not valid SAN: %s (expected %s)", len(g.Moves)+1, token, canonical)
+			return nil, inputError("move %d is not valid SAN: %s (expected %s)", len(g.Moves)+1, token, canonical)
 		}
 		if _, err = g.Apply(m.Uci(g.Board)); err != nil {
-			return nil, fmt.Errorf("move %d: %w", len(g.Moves)+1, err)
+			return nil, wrapInputError(err, "move %d: %s", len(g.Moves)+1)
 		}
 	}
 	if depth != 0 {
-		return nil, errors.New("unterminated PGN variation")
+		return nil, inputError("unterminated PGN variation")
 	}
 	if result == "" {
-		return nil, errors.New("PGN needs exactly one final result marker (*, 1-0, 0-1 or 1/2-1/2)")
+		return nil, inputError("PGN needs exactly one final result marker (*, 1-0, 0-1 or 1/2-1/2)")
 	}
 	if declared, ok := tags["Result"]; ok && declared != result {
-		return nil, fmt.Errorf("Result tag says %s, but movetext ends %s", declared, result)
+		return nil, inputError("Result tag says %s, but movetext ends %s", declared, result)
 	}
 	if g.Result != "*" && g.Result != result {
-		return nil, fmt.Errorf("result %s contradicts terminal position (%s by %s)", result, g.Result, g.Reason)
+		return nil, inputError("result %s contradicts terminal position (%s by %s)", result, g.Result, EndReason(g.Reason))
 	}
 	if g.Result == "*" && result != "*" {
 		g.Result, g.Reason = result, "imported_result"
@@ -197,12 +196,12 @@ func (p *pgnScanner) space() error {
 			p.at++
 			for p.at < len(p.text) && p.text[p.at] != '}' {
 				if p.text[p.at] == '{' {
-					return errors.New("nested PGN comment")
+					return inputError("nested PGN comment")
 				}
 				p.at++
 			}
 			if p.at == len(p.text) {
-				return errors.New("unterminated PGN comment")
+				return inputError("unterminated PGN comment")
 			}
 			p.at++
 		default:
@@ -217,11 +216,11 @@ func (p *pgnScanner) token() (string, error) {
 	for p.at < len(p.text) && !strings.ContainsRune(" \t\r\n{};()[]", rune(p.text[p.at])) {
 		p.at++
 		if p.at-start > 128 {
-			return "", errors.New("PGN token is too long")
+			return "", inputError("PGN token is too long")
 		}
 	}
 	if start == p.at {
-		return "", errors.New("unexpected PGN delimiter")
+		return "", inputError("unexpected PGN delimiter")
 	}
 	return p.text[start:p.at], nil
 }
@@ -237,13 +236,13 @@ func (p *pgnScanner) tag() (string, string, error) {
 	}
 	name := p.text[start:p.at]
 	if !tagPattern.MatchString(name) || len(name) > 64 {
-		return "", "", errors.New("invalid PGN tag name")
+		return "", "", inputError("invalid PGN tag name")
 	}
 	for p.at < len(p.text) && unicode.IsSpace(rune(p.text[p.at])) {
 		p.at++
 	}
 	if p.at == len(p.text) || p.text[p.at] != '"' {
-		return "", "", errors.New("PGN tag value must be quoted")
+		return "", "", inputError("PGN tag value must be quoted")
 	}
 	p.at++
 	var value strings.Builder
@@ -252,28 +251,28 @@ func (p *pgnScanner) tag() (string, string, error) {
 		p.at++
 		if c == '\\' {
 			if p.at == len(p.text) || (p.text[p.at] != '\\' && p.text[p.at] != '"') {
-				return "", "", errors.New("invalid PGN tag escape")
+				return "", "", inputError("invalid PGN tag escape")
 			}
 			c = p.text[p.at]
 			p.at++
 		}
 		if c < 32 || c == 127 {
-			return "", "", errors.New("control character in PGN tag")
+			return "", "", inputError("control character in PGN tag")
 		}
 		value.WriteByte(c)
 		if value.Len() > 2048 {
-			return "", "", errors.New("PGN tag value is too long")
+			return "", "", inputError("PGN tag value is too long")
 		}
 	}
 	if p.at == len(p.text) {
-		return "", "", errors.New("unterminated PGN tag")
+		return "", "", inputError("unterminated PGN tag")
 	}
 	p.at++
 	for p.at < len(p.text) && unicode.IsSpace(rune(p.text[p.at])) {
 		p.at++
 	}
 	if p.at == len(p.text) || p.text[p.at] != ']' {
-		return "", "", errors.New("unterminated PGN tag")
+		return "", "", inputError("unterminated PGN tag")
 	}
 	p.at++
 	return name, value.String(), nil

@@ -65,7 +65,7 @@
       container.replaceChildren();
       const data = element.querySelector('.branch-state').dataset, pieces = Chessboard.fenToObj(data.fen);
       (JSON.parse(data.legal || '[]') || []).filter(move => pieces[move.slice(0, 2)] === element.dataset.solver + 'K' && pieces[move.slice(2, 4)] === element.dataset.solver + 'R').forEach(move => {
-        const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Castle ' + move;
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = chessText('castle', {move});
         button.addEventListener('click', () => submit(element, move), {signal}); container.append(button);
       });
     };
@@ -127,8 +127,8 @@
     };
     const expire = () => {
       stopped = true; if (promotion.open) promotion.close();
-      const link = document.createElement('a'); link.href = panel.dataset.base; link.textContent = 'Sign in again'; link.dataset.signIn = '';
-      message.replaceChildren('Your cloud session expired. ', link); controls();
+      const link = document.createElement('a'); link.href = panel.dataset.base; link.textContent = chessText('signIn'); link.dataset.signIn = '';
+      message.replaceChildren(chessText('sessionExpired') + ' ', link); controls();
     };
     const send = async form => {
       if (pending || stopped) return;
@@ -143,13 +143,13 @@
         const html = await response.text();
         if (!response.ok) {
           const doc = new DOMParser().parseFromString(html, 'text/html');
-          message.textContent = doc.querySelector('[data-error-summary]')?.textContent || 'Unable to verify this move. Your boards are preserved; try again.';
+          message.textContent = doc.querySelector('[data-error-summary]')?.textContent || chessText('puzzleRejected');
           if (response.status === 422) new Audio('/static/sounds/illegal.ogg').play().catch(() => {});
           return;
         }
         apply(html); accepted = true; message.textContent = '';
         new Audio('/static/sounds/' + (state.dataset.done === 'true' ? 'game-over' : 'move') + '.ogg').play().catch(() => {});
-      } catch (error) { if (error.name !== 'AbortError' && !signal.aborted) message.textContent = 'Connection interrupted. Your boards are preserved; retry the move.'; }
+      } catch (error) { if (error.name !== 'AbortError' && !signal.aborted) message.textContent = chessText('puzzleInterrupted'); }
       finally { pending = false; if (!signal.aborted) { if (!accepted && element.isConnected) restore(element); controls(); } }
     };
     state.querySelectorAll('.branch').forEach(mount);

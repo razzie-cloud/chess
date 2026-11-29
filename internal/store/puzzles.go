@@ -163,11 +163,11 @@ func (s *Store) PlayPuzzle(ctx context.Context, owner, collection string, slot i
 	}
 	state, err = puzzle.VerifyState(d, in.State)
 	if err != nil {
-		return d, state, fmt.Errorf("%w Invalid puzzle state.", ErrInvalid)
+		return d, state, fmt.Errorf("%w %w", ErrInvalid, ErrPuzzleState)
 	}
 	state, err = puzzle.Advance(d, state, in.Decision)
 	if err != nil {
-		return d, state, fmt.Errorf("%w %s", ErrInvalid, err)
+		return d, state, fmt.Errorf("%w %w", ErrInvalid, err)
 	}
 	if state.Done() {
 		_, err = s.DB.ExecContext(ctx, `INSERT INTO user_puzzle_progress(user_id,collection_id,solved) VALUES($1,$2,set_bit(B'0'::bit(256),$3,1)) ON CONFLICT(user_id,collection_id) DO UPDATE SET solved=set_bit(user_puzzle_progress.solved,$3,1),updated_at=now()`, owner, collection, slot)

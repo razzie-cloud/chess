@@ -42,6 +42,7 @@ type identity struct {
 	Admin    bool
 }
 type Page struct {
+	web.Language
 	Title, Error, Notice, PlayingURL, ViewURL, Base, Opening, RequestID, Next string
 	Search, FilterStatus, SetupSource, PreviewFEN                             string
 	Origin, ShareOrigin, Home, Account                                        string
@@ -52,7 +53,7 @@ type Page struct {
 	Setup                                                                     store.Setup
 	BotEnabled                                                                bool
 	Difficulties                                                              []bot.Difficulty
-	Archive, Editor, Bootstrap                                                bool
+	Archive, Editor                                                           bool
 	Puzzle                                                                    any
 }
 type State struct {
@@ -146,18 +147,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	r = withLanguage(r)
 	if r.Method == "POST" {
 		origin := s.cfg.Origin
 		if r.Host == s.shareHost {
 			origin = s.cfg.ShareOrigin
 		}
 		if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin {
-			http.Error(w, "This form must be submitted from Chess.", 403)
+			localizedHTTPError(w, r, "This form must be submitted from Chess.", 403)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 300<<10)
 		if e := r.ParseForm(); e != nil {
-			http.Error(w, "The form is too large or invalid.", 422)
+			localizedHTTPError(w, r, "The form is too large or invalid.", 422)
 			return
 		}
 	}
@@ -169,12 +171,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.verifier.Verify(r, false) != nil {
 		w.Header().Set("HX-Refresh", "true")
-		http.Error(w, "Your cloud session expired. Sign in again.", 401)
+		localizedHTTPError(w, r, "Your cloud session expired. Sign in again.", 401)
 		return
 	}
 	id := r.Header.Get("X-Auth-Request-User")
 	if _, e := uuid.Parse(id); e != nil {
-		http.Error(w, "Verified identity required.", 403)
+		localizedHTTPError(w, r, "Verified identity required.", 403)
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), key{}, identity{id, r.Header.Get("X-Auth-Request-Name"), s.verifier.IsAdmin(r)}))
@@ -185,7 +187,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) page(r *http.Request, title string) Page {
 	u, _ := r.Context().Value(key{}).(identity)
-	return Page{Title: title, User: u, Origin: s.cfg.Origin, ShareOrigin: s.cfg.ShareOrigin, Home: s.cfg.LandingOrigin, Account: s.verifier.AccountURL(s.cfg.LandingOrigin), RequestID: uuid.NewString(), BotEnabled: s.cfg.BotURL != "", Difficulties: bot.Difficulties}
+	locale := requestLanguage(r)
+	return Page{Language: locale, Title: locale.T(title), User: u, Origin: s.cfg.Origin, ShareOrigin: s.cfg.ShareOrigin, Home: s.cfg.LandingOrigin, Account: s.verifier.AccountURL(s.cfg.LandingOrigin), RequestID: uuid.NewString(), BotEnabled: s.cfg.BotURL != "", Difficulties: bot.Difficulties}
 }
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p Page, status int) {
 	if name == "setup" {
@@ -193,7 +196,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p P
 		p.SetupSource = setupSource(r, p.Setup)
 		p.PreviewFEN = game.StartFEN
 		if p.Setup.Mode == "chess960" {
-			p.Title = "Create Fischer random game"
+			p.Title = p.T("Create Fischer random game")
 			if p.Setup.Chess960Index == "" {
 				index, err := game.Random960Index()
 				if err != nil {
@@ -208,43 +211,46 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p P
 				}
 			}
 		} else if p.Editor {
-			p.Title = "Create custom game"
+			p.Title = p.T("Create custom game")
 		} else {
-			p.Title = "Create normal game"
+			p.Title = p.T("Create normal game")
 		}
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Add("Vary", "HX-Request")
 	var b bytes.Buffer
 	if e := web.Render(&b, name, p); e != nil {
 		logging.Fail(r.Context(), slog.LevelError, "render", e)
-		http.Error(w, "Chess is temporarily unavailable.", 503)
+		localizedHTTPError(w, r, "Chess is temporarily unavailable.", 503)
 		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Add("Vary", "HX-Request")
+	languageHeaders(w, p.Language)
 	w.WriteHeader(status)
 	_, _ = w.Write(b.Bytes())
 }
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, e error) {
 	status := 503
-	msg := "Chess is temporarily unavailable. Please retry."
+	p := s.page(r, "Chess")
+	p.Error = p.T("Chess is temporarily unavailable. Please retry.")
 	switch {
 	case errors.Is(e, store.ErrDenied):
 		status = 404
-		msg = e.Error()
-	case errors.Is(e, store.ErrConflict), errors.Is(e, store.ErrPayload):
+		p.Error = p.T(store.ErrDenied.Error())
+	case errors.Is(e, store.ErrConflict):
 		status = 409
-		msg = e.Error()
+		p.Error = p.T(store.ErrConflict.Error())
+	case errors.Is(e, store.ErrPayload):
+		status = 409
+		p.Error = p.T(store.ErrPayload.Error())
 	case errors.Is(e, store.ErrInvalid):
 		status = 422
-		msg = e.Error()
+		p.Error = invalidRequestText(p.Language, e)
 	case errors.Is(e, store.ErrDeleted):
 		status = 410
-		msg = e.Error()
+		p.Error = p.T(store.ErrDeleted.Error())
 	default:
 		logging.Fail(r.Context(), slog.LevelError, "request", e)
 	}
-	p := s.page(r, "Chess")
-	p.Error = msg
 	s.render(w, r, "error", p, status)
 }
 func navigate(w http.ResponseWriter, r *http.Request, dest string) {
@@ -259,7 +265,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	p := s.page(r, "Sessions")
 	p.Archive = strings.HasSuffix(r.URL.Path, "/archive")
 	if p.Archive {
-		p.Title = "Archive"
+		p.Title = p.T("Archive")
 	}
 	f := store.Filter{Archive: p.Archive, Search: r.URL.Query().Get("q"), Status: r.URL.Query().Get("status"), Before: r.URL.Query().Get("before"), Limit: 25}
 	p.Search, p.FilterStatus, p.Base = f.Search, f.Status, r.URL.Path
@@ -348,12 +354,12 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	p.Setup.CreatorName = p.User.Name
 	p.RequestID = r.FormValue("request_id")
 	if setupSource(r, p.Setup) == "pgn" && strings.TrimSpace(p.Setup.PGN) == "" {
-		p.Error = "Paste one PGN game, including a final result marker."
+		p.Error = p.T("Paste one PGN game, including a final result marker.")
 		s.render(w, r, "setup", p, 422)
 		return
 	}
 	if p.Setup.Opponent == "bot" && s.cfg.BotURL == "" {
-		p.Error = "Bot play is currently unavailable. Choose a guest opponent."
+		p.Error = p.T("Bot play is currently unavailable. Choose a guest opponent.")
 		s.render(w, r, "setup", p, 422)
 		return
 	}
@@ -361,7 +367,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	result, e := s.store.Create(r.Context(), p.User.ID, p.RequestID, selectedSetup(r, p.Setup))
 	if e != nil {
 		if errors.Is(e, store.ErrInvalid) {
-			p.Error = e.Error()
+			p.Error = invalidRequestText(p.Language, e)
 			s.render(w, r, "setup", p, 422)
 		} else {
 			s.fail(w, r, e)
@@ -383,7 +389,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	}
 	p = s.matchData(r, snap)
 	p.PlayingURL = s.cfg.ShareOrigin + "/g#" + result.PlayingToken
-	p.Notice = "Match created. Anyone with this playing link can play the guest side. Save it now; it is shown only once."
+	p.Notice = p.T("Match created. Anyone with this playing link can play the guest side. Save it now; it is shown only once.")
 	s.render(w, r, "match", p, 200)
 }
 func (s *Server) editor(w http.ResponseWriter, r *http.Request) {
@@ -409,11 +415,14 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	status := 200
 	if e != nil {
-		p.Error = e.Error()
+		p.Error = validationText(p.Language, e)
+		if p.Error == "" {
+			p.Error = p.T(store.ErrInvalid.Error())
+		}
 		status = 422
 	} else {
 		p.Setup.FEN = g.Board.Fen()
-		p.Notice = "Position and move history validated."
+		p.Notice = p.T("Position and move history validated.")
 	}
 	s.render(w, r, "setup", p, status)
 }
@@ -453,11 +462,12 @@ func (s *Server) get(r *http.Request) (store.Snapshot, error) {
 	return m, e
 }
 func (s *Server) matchData(r *http.Request, m store.Snapshot) Page {
+	p := s.page(r, "")
 	host := m.CreatorName
 	if host == "" {
-		host = "Host"
+		host = p.T("Host")
 	}
-	p := s.page(r, host+" vs "+m.GuestName)
+	p.Title = p.T("%s vs %s", host, p.OpponentName(m.Match))
 	p.Match = &m
 	base := "/matches/" + m.ID
 	if m.Role == "guest" {
@@ -511,7 +521,7 @@ func (s *Server) matchPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p := s.matchData(r, m)
 	if r.URL.Query().Get("created") == "1" && m.BotLevel == 0 {
-		p.Notice = "Created successfully. Replace the playing link to obtain a new link if you did not save it."
+		p.Notice = p.T("Created successfully. Replace the playing link to obtain a new link if you did not save it.")
 	}
 	s.render(w, r, "match", p, 200)
 }
@@ -566,10 +576,10 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 	p := s.matchData(r, m)
 	if action == "guest-replace" && store.ValidToken(secret) {
 		p.PlayingURL = s.cfg.ShareOrigin + "/g#" + secret
-		p.Notice = "Playing link replaced. Previous guest sessions are revoked. The viewing link is independent."
+		p.Notice = p.T("Playing link replaced. Previous guest sessions are revoked. The viewing link is independent.")
 	}
 	if action == "guest-replace" && secret == "" {
-		p.Notice = "The replacement committed. Replace the playing link again if its response was lost."
+		p.Notice = p.T("The replacement committed. Replace the playing link again if its response was lost.")
 	}
 	if r.Header.Get("HX-Request") == "true" && action == "move" {
 		s.render(w, r, "state", p, 200)
@@ -579,7 +589,6 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 	p := s.page(r, "Join a match")
-	p.Bootstrap = true
 	s.render(w, r, "bootstrap", p, 200)
 }
 func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {

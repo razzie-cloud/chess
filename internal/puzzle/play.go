@@ -8,6 +8,11 @@ import (
 	"github.com/razzie-cloud/chess/internal/game"
 )
 
+var (
+	ErrInvalidMove   = errors.New("invalid puzzle move")
+	ErrIncorrectMove = errors.New("Not the solution move.")
+)
+
 // PlayState travels with every move. Boards are verified by replaying every
 // decision from the immutable definition, including all mandatory defenses.
 type PlayState struct {
@@ -71,7 +76,7 @@ func Advance(d Definition, state PlayState, decision Decision) (PlayState, error
 		}
 	}
 	if index < 0 || state.Boards[index].Done || len(decision.UCI) > 5 || len(state.Moves) >= 3*d.Mate {
-		return PlayState{}, errors.New("invalid puzzle move")
+		return PlayState{}, ErrInvalidMove
 	}
 	b := state.Boards[index]
 	node, err := Lookup(d, b.Path)
@@ -85,11 +90,11 @@ func Advance(d Definition, state PlayState, decision Decision) (PlayState, error
 		}
 		move, err := game.LegalMove(position, decision.UCI, false)
 		if err != nil || move.Uci(position) != decision.UCI {
-			return PlayState{}, errors.New("Not the solution move.")
+			return PlayState{}, ErrIncorrectMove
 		}
 		after := position.MakeMove(move)
 		if check, mate := after.IsCheckOrMate(); !check || !mate {
-			return PlayState{}, errors.New("Not the solution move.")
+			return PlayState{}, ErrIncorrectMove
 		}
 		node = &Node{FEN: node.FEN, Move: decision.UCI, After: after.Fen()}
 	}

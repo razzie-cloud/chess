@@ -4,7 +4,6 @@ package game
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
@@ -59,7 +58,7 @@ func New(initial string, chess960 bool) (*Game, error) {
 
 func Replay(initial string, moves []string, chess960 bool) (*Game, error) {
 	if len(moves) > MaxMoves {
-		return nil, errors.New("too many moves")
+		return nil, inputError("too many moves")
 	}
 	g, err := New(initial, chess960)
 	if err != nil {
@@ -75,10 +74,10 @@ func Replay(initial string, moves []string, chess960 bool) (*Game, error) {
 
 func (g *Game) Apply(uci string) (Move, error) {
 	if g.Result != "*" {
-		return Move{}, errors.New("game has already ended")
+		return Move{}, inputError("game has already ended")
 	}
 	if len(g.Moves) >= MaxMoves {
-		return Move{}, errors.New("move limit reached")
+		return Move{}, inputError("move limit reached")
 	}
 	m, err := LegalMove(g.Board, uci, g.Chess960)
 	if err != nil {
@@ -99,7 +98,7 @@ var uciPattern = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
 // the library's deliberately forgiving algebraic parser at the HTTP boundary.
 func LegalMove(b *chess.Board, uci string, chess960 bool) (chess.Move, error) {
 	if !uciPattern.MatchString(uci) {
-		return chess.NullMove, errors.New("enter a coordinate move such as e2e4 or a7a8n")
+		return chess.NullMove, inputError("enter a coordinate move such as e2e4 or a7a8n")
 	}
 	for _, m := range b.LegalMoves() {
 		if m.Uci(b) == uci {
@@ -115,22 +114,22 @@ func LegalMove(b *chess.Board, uci string, chess960 bool) (chess.Move, error) {
 			}
 		}
 	}
-	return chess.NullMove, errors.New("that move is not legal in the current position")
+	return chess.NullMove, inputError("that move is not legal in the current position")
 }
 
 // ValidateFEN validates six complete fields before invoking the permissive
 // library parser. It checks position consistency, not historical reachability.
 func ValidateFEN(fen string) (*chess.Board, error) {
 	if len(fen) > 256 {
-		return nil, errors.New("FEN is too long")
+		return nil, inputError("FEN is too long")
 	}
 	f := strings.Fields(fen)
 	if len(f) != 6 {
-		return nil, errors.New("FEN must contain all six fields")
+		return nil, inputError("FEN must contain all six fields")
 	}
 	ranks := strings.Split(f[0], "/")
 	if len(ranks) != 8 {
-		return nil, errors.New("FEN must contain eight ranks")
+		return nil, inputError("FEN must contain eight ranks")
 	}
 	kingCount := [2]int{}
 	for rank, line := range ranks {
@@ -139,16 +138,16 @@ func ValidateFEN(fen string) (*chess.Board, error) {
 		for _, c := range line {
 			if c >= '1' && c <= '8' {
 				if previousDigit {
-					return nil, errors.New("adjacent empty-square counts in FEN")
+					return nil, inputError("adjacent empty-square counts in FEN")
 				}
 				width += int(c - '0')
 				previousDigit = true
 			} else {
 				if !strings.ContainsRune("PNBRQKpnbrqk", c) {
-					return nil, errors.New("invalid FEN piece")
+					return nil, inputError("invalid FEN piece")
 				}
 				if (rank == 0 || rank == 7) && (c == 'p' || c == 'P') {
-					return nil, errors.New("pawns cannot occupy the first or eighth rank")
+					return nil, inputError("pawns cannot occupy the first or eighth rank")
 				}
 				if c == 'K' {
 					kingCount[0]++
@@ -161,42 +160,42 @@ func ValidateFEN(fen string) (*chess.Board, error) {
 			}
 		}
 		if width != 8 {
-			return nil, errors.New("each FEN rank must contain eight squares")
+			return nil, inputError("each FEN rank must contain eight squares")
 		}
 	}
 	if kingCount != [2]int{1, 1} {
-		return nil, errors.New("FEN must contain exactly one king of each color")
+		return nil, inputError("FEN must contain exactly one king of each color")
 	}
 	if f[1] != "w" && f[1] != "b" {
-		return nil, errors.New("FEN active color must be w or b")
+		return nil, inputError("FEN active color must be w or b")
 	}
 	for i := 4; i < 6; i++ {
 		if f[i] == "" || strings.Trim(f[i], "0123456789") != "" {
-			return nil, errors.New("FEN counters must be decimal integers")
+			return nil, inputError("FEN counters must be decimal integers")
 		}
 		n, err := strconv.Atoi(f[i])
 		if err != nil || n > 1000000 || (i == 5 && n < 1) {
-			return nil, errors.New("invalid FEN move counter")
+			return nil, inputError("invalid FEN move counter")
 		}
 	}
 	if f[2] != "-" {
 		if len(f[2]) > 4 {
-			return nil, errors.New("too many FEN castling rights")
+			return nil, inputError("too many FEN castling rights")
 		}
 		seen := map[rune]bool{}
 		for _, c := range f[2] {
 			if !strings.ContainsRune("KQABCDEFGHkqabcdefgh", c) || seen[c] {
-				return nil, errors.New("invalid or duplicate FEN castling right")
+				return nil, inputError("invalid or duplicate FEN castling right")
 			}
 			seen[c] = true
 		}
 	}
 	if f[3] != "-" && (len(f[3]) != 2 || f[3][0] < 'a' || f[3][0] > 'h' || (f[3][1] != '3' && f[3][1] != '6')) {
-		return nil, errors.New("invalid FEN en-passant square")
+		return nil, inputError("invalid FEN en-passant square")
 	}
 	b, err := chess.ParseFen(strings.Join(f, " "))
 	if err != nil {
-		return nil, errors.New("invalid FEN")
+		return nil, inputError("invalid FEN")
 	}
 	if f[2] != "-" {
 		count := 0
@@ -206,7 +205,7 @@ func ValidateFEN(fen string) (*chess.Board, error) {
 			}
 		}
 		if count != len(f[2]) {
-			return nil, errors.New("castling rights must identify distinct rooks beside a king on its home rank")
+			return nil, inputError("castling rights must identify distinct rooks beside a king on its home rank")
 		}
 	}
 	if b.EpSquare != chess.NoSquare {
@@ -215,14 +214,14 @@ func ValidateFEN(fen string) (*chess.Board, error) {
 			rank, delta = 2, 8
 		}
 		if b.EpSquare.Rank() != rank || b.Piece[b.EpSquare] != chess.NoPiece || b.Piece[int(b.EpSquare)+delta] != chess.Piece((b.SideToMove^1)|chess.Pawn) || b.Piece[int(b.EpSquare)-delta] != chess.NoPiece || b.Rule50 != 0 {
-			return nil, errors.New("en-passant square is inconsistent with the preceding double pawn move")
+			return nil, inputError("en-passant square is inconsistent with the preceding double pawn move")
 		}
 	}
 	// The player who just moved cannot have left their own king attacked.
 	other := *b
 	other.SideToMove ^= 1
 	if check, _ := other.IsCheckOrMate(); check {
-		return nil, errors.New("the side not to move cannot be in check")
+		return nil, inputError("the side not to move cannot be in check")
 	}
 	return b, nil
 }
@@ -298,7 +297,7 @@ func InsufficientMaterial(b *chess.Board) bool {
 // and explicit rook-file rights. A random uniform index gives uniform starts.
 func Chess960(index int) (string, error) {
 	if index < 0 || index >= 960 {
-		return "", errors.New("Chess960 index must be between 0 and 959")
+		return "", inputError("Chess960 index must be between 0 and 959")
 	}
 	var row [8]byte
 	n := index

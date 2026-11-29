@@ -19,13 +19,13 @@
     on(document, 'click', event => {
       const link = event.target.closest('a[href]');
       if (!link || !dirty || link.getAttribute('href').startsWith('#')) return;
-      if (!confirm('Leave this unsaved position or PGN draft?')) { event.preventDefault(); event.stopPropagation(); }
+      if (!confirm(chessText('leaveDraft'))) { event.preventDefault(); event.stopPropagation(); }
       else dirty = false;
     }, {capture: true});
     on(document, 'htmx:confirm', event => {
       if (!dirty || !event.detail.elt.closest('a[href]')) return;
       event.preventDefault();
-      if (confirm('Leave this unsaved position or PGN draft?')) { dirty = false; event.detail.issueRequest(true); }
+      if (confirm(chessText('leaveDraft'))) { dirty = false; event.detail.issueRequest(true); }
     });
     document.querySelectorAll('[data-confirm]').forEach(form => form.addEventListener('submit', event => { if (!confirm(form.dataset.confirm)) event.preventDefault(); }));
     document.querySelector('[data-error-summary]')?.focus();
@@ -113,10 +113,10 @@
           preview.dataset.fen = position.dataset.fen;
           board.position(position.dataset.fen, false);
           dirty = true;
-          feedback.textContent = 'New starting position ready.';
+          feedback.textContent = chessText('chess960Ready');
         });
         const refreshFailed = event => {
-          if (event.detail.elt?.id === 'refresh-chess960') feedback.textContent = 'Unable to refresh. Your current position is kept; try again.';
+          if (event.detail.elt?.id === 'refresh-chess960') feedback.textContent = chessText('chess960Failed');
         };
         on(document, 'htmx:responseError', refreshFailed);
         on(document, 'htmx:sendError', refreshFailed);
@@ -180,9 +180,9 @@
       clearTimeout(timer); poll?.abort();
       if (promotion?.open) promotion.close();
       panel.querySelectorAll('form button, form input[name=uci]').forEach(control => { control.disabled = true; });
-      connection.replaceChildren(signIn ? 'Your cloud session expired. ' : 'This match is no longer available or your access expired. Reopen your playing link.');
+      connection.replaceChildren(signIn ? chessText('sessionExpired') + ' ' : chessText('matchUnavailable'));
       if (signIn) {
-        const link = document.createElement('a'); link.href = base; link.textContent = 'Sign in again'; link.dataset.signIn = '';
+        const link = document.createElement('a'); link.href = base; link.textContent = chessText('signIn'); link.dataset.signIn = '';
         connection.append(link);
       }
     };
@@ -211,7 +211,7 @@
           const pieces = Chessboard.fenToObj(state.fen);
           (state.legal || []).filter(move => pieces[move.slice(0, 2)]?.[1] === 'K' && pieces[move.slice(2, 4)] === state.color + 'R').forEach(move => {
             const button = document.createElement('button');
-            button.type = 'button'; button.textContent = 'Castle ' + move; button.addEventListener('click', () => submit(move)); castles.append(button);
+            button.type = 'button'; button.textContent = chessText('castle', {move}); button.addEventListener('click', () => submit(move)); castles.append(button);
           });
           castleKey = nextCastleKey;
         }
@@ -261,8 +261,8 @@
       const button = event.target.closest('[data-copy]');
       if (button) {
         if (button.dataset.copy === 'fen') await copy(state.fen);
-        if (button.dataset.copy === 'link') { if (state.viewURL) await copy(state.viewURL); else connection.textContent = 'Public viewing is disabled. Ask the creator to create a viewing link.'; }
-        if (button.dataset.copy === 'pgn') { try { const res = await fetch(base + '/export/pgn', {redirect: 'manual'}); if (res.type === 'opaqueredirect' || [401, 403].includes(res.status)) { expireAccess(true); return; } if (!res.ok) throw new Error(); await copy(await res.text()); } catch (_) { connection.textContent = 'The export is unavailable. Refresh your access.'; } }
+        if (button.dataset.copy === 'link') { if (state.viewURL) await copy(state.viewURL); else connection.textContent = chessText('viewDisabled'); }
+        if (button.dataset.copy === 'pgn') { try { const res = await fetch(base + '/export/pgn', {redirect: 'manual'}); if (res.type === 'opaqueredirect' || [401, 403].includes(res.status)) { expireAccess(true); return; } if (!res.ok) throw new Error(); await copy(await res.text()); } catch (_) { connection.textContent = chessText('exportUnavailable'); } }
       }
     });
     const schedule = () => {
@@ -289,7 +289,7 @@
           reconcile(false, true);
         }
         failures = 0; connection.textContent = '';
-      } catch (error) { if (error.name !== 'AbortError') { failures++; connection.textContent = 'Connection interrupted. Retrying…'; } }
+      } catch (error) { if (error.name !== 'AbortError') { failures++; connection.textContent = chessText('pollInterrupted'); } }
       finally { if (poll === controller) poll = null; schedule(); }
     };
     const apply = html => {
@@ -315,7 +315,7 @@
     on(document, 'htmx:beforeRequest', event => {
       if (event.detail.elt !== form) return;
       if (uncertain || stopped) { event.preventDefault(); return; }
-      pending = true; poll?.abort(); clearTimeout(timer); connection.textContent = 'Sending move…';
+      pending = true; poll?.abort(); clearTimeout(timer); connection.textContent = chessText('sendingMove');
       form.querySelector('button[type=submit]').disabled = true;
       document.querySelectorAll('#castle-controls button').forEach(button => { button.disabled = true; });
     });
@@ -330,14 +330,14 @@
           form.elements.request_id.value = uid(); form.elements.uci.value = ''; connection.textContent = '';
         } catch (_) {
           pending = false; uncertain = true;
-          connection.textContent = 'The response could not update this match. Checking the saved position…';
+          connection.textContent = chessText('updateFailed');
           refresh();
         }
       } else {
         pending = false;
         uncertain = status === 0 || status >= 500;
         const doc = new DOMParser().parseFromString(event.detail.xhr.responseText, 'text/html');
-        connection.textContent = doc.querySelector('[data-error-summary]')?.textContent || 'Move not accepted. Refreshing the position…';
+        connection.textContent = doc.querySelector('[data-error-summary]')?.textContent || chessText('moveRejected');
         if (status === 422) sound('illegal');
         if ([401, 403, 404, 410].includes(status)) expireAccess(panel.dataset.role === 'owner' && [401, 403].includes(status));
         if (!stopped) refresh();
@@ -347,7 +347,7 @@
     const interrupted = event => {
       if (event.detail.elt !== form) return;
       pending = false; uncertain = true;
-      connection.textContent = 'The move may have arrived. Checking the saved position…';
+      connection.textContent = chessText('moveUncertain');
       reconcile(false, true); refresh(); schedule();
     };
     on(document, 'htmx:sendError', interrupted);

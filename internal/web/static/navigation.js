@@ -55,8 +55,8 @@
     const destination = new URL(event.detail.elt?.href || location.href, location.href);
     const link = document.createElement('a');
     link.href = destination.origin === location.origin ? destination.href : location.href;
-    link.textContent = 'Open this page to sign in again or retry.';
-    notice.replaceChildren('Unable to load this page. ', link);
+    link.textContent = chessText('openPage');
+    notice.replaceChildren(chessText('pageUnavailable') + ' ', link);
   };
   document.addEventListener('htmx:sendError', interrupted);
   document.addEventListener('htmx:timeout', interrupted);
