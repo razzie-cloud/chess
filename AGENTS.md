@@ -22,7 +22,8 @@ Use one transaction connection, including with a one-connection pool.
 Protected routes require current signed Gateway identity, never unsigned UUID or
 role headers. Keep broker discovery and Gateway verifier source/tests synchronized
 with Files/Notes. Public routes accept only guest sessions or separate viewing
-capabilities and never forwarded identity. Validate exact configured host and
+capabilities and never forwarded identity. Both hosts serve public embedded
+GET/HEAD `/static/*` files after exact host validation. Validate exact configured host and
 POST Origin, bound request bodies and never log tokens, URLs or backend errors.
 
 Matches never expire automatically. Only their creator can delete them. Retain

@@ -91,9 +91,6 @@ func New(cfg config.Config, s *store.Store, v *gatewayidentity.Verifier, h *heal
 }
 func (s *Server) routes() {
 	p, g := s.protected, s.public
-	static := http.FileServer(http.FS(web.Static()))
-	p.Handle("GET /static/", http.StripPrefix("/static/", static))
-	g.Handle("GET /static/", http.StripPrefix("/static/", static))
 	p.HandleFunc("GET /{$}", s.list)
 	p.HandleFunc("GET /matches", s.list)
 	p.HandleFunc("GET /matches/archive", s.list)
@@ -145,6 +142,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.NotFound(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/static/") {
+		logging.SetRoute(r.Context(), "/static/")
+		web.ServeStatic(w, r)
 		return
 	}
 	r = withLanguage(r)

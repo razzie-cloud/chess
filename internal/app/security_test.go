@@ -94,6 +94,13 @@ func TestHostIdentityOriginAndCSPBoundaries(t *testing.T) {
 	if _, err := New(f.cfg, nil, nil, nil); err == nil {
 		t.Fatal("unsigned proxy fallback accepted")
 	}
+	for _, origin := range []string{f.cfg.Origin, f.cfg.ShareOrigin} {
+		asset := response(f.handler, httptest.NewRequest("GET", origin+"/static/pieces/wK.png", nil))
+		if asset.Code != http.StatusOK || asset.Header().Get("Content-Type") != "image/png" ||
+			asset.Header().Get("Cache-Control") != "public, max-age=60, s-maxage=300" {
+			t.Fatalf("public chess asset: %d %v", asset.Code, asset.Header())
+		}
+	}
 	for _, target := range []string{"https://shared-chess.example/matches/new", "https://shared-chess.example/puzzles", "https://shared-chess.example/create", "https://evil.example/g", "https://shared-chess.example/healthz"} {
 		r := httptest.NewRequest("GET", target, nil)
 		f.sign(r, f.owner, true)
