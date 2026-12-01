@@ -55,12 +55,48 @@ func TestBotSetupAndDisabledService(t *testing.T) {
 		r := httptest.NewRequest("GET", f.cfg.Origin+path, nil)
 		f.sign(r, f.owner, false)
 		w := response(f.handler, r)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "5 · Hardest") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "5 · Hardest") || !strings.Contains(w.Body.String(), `type="range"`) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
-		if !strings.Contains(w.Body.String(), `value="patricia"`) || !strings.Contains(w.Body.String(), `name="bot_engine"`) {
-			t.Fatal("engine selection missing")
+		if !strings.Contains(w.Body.String(), `value="bot:patricia"`) || !strings.Contains(w.Body.String(), `value="bot:stockfish"`) || strings.Contains(w.Body.String(), `name="bot_engine"`) {
+			t.Fatal("opponent engine choices missing or separate engine control remains")
 		}
+	}
+}
+
+func TestSetupFormBotChoices(t *testing.T) {
+	for _, tc := range []struct {
+		opponent, engine, level, wantOpponent, wantEngine string
+		wantLevel                                         int
+	}{
+		{"bot:stockfish", "patricia", "1", "bot", "stockfish", 1},
+		{"bot:patricia", "stockfish", "5", "bot", "patricia", 5},
+		{"bot", "patricia", "3", "bot", "patricia", 3},
+		{"guest", "patricia", "5", "guest", "", 0},
+		{"bot:patricia", "", "bad", "bot", "patricia", -1},
+		{"bot:unknown", "", "6", "bot", "unknown", 6},
+	} {
+		r := formRequest("POST", "http://chess.example/matches", "http://chess.example", url.Values{
+			"opponent": {tc.opponent}, "bot_engine": {tc.engine}, "bot_level": {tc.level},
+		})
+		got := setupForm(r)
+		if got.Opponent != tc.wantOpponent || got.BotEngine != tc.wantEngine || got.BotLevel != tc.wantLevel {
+			t.Fatalf("%s/%s/%s: %+v", tc.opponent, tc.engine, tc.level, got)
+		}
+	}
+}
+
+func TestBotSetupLocalizedValidation(t *testing.T) {
+	f := newHTTPFixture(t, nil)
+	enableBot(t, f, nil)
+	for _, engine := range []string{"stockfish", "patricia"} {
+		r := formRequest("POST", f.cfg.Origin+"/create/validate", f.cfg.Origin, url.Values{
+			"opponent": {"bot:" + engine}, "bot_level": {"4"}, "source": {"fen"}, "fen": {"bad FEN"},
+		})
+		r.Header.Set("Accept-Language", "hu")
+		f.sign(r, f.owner, false)
+		w := response(f.handler, r)
+		requireLocalized(t, w, 422, "hu", `value="bot:`+engine+`" selected`, `value="4"`, `aria-valuetext="4 · Nehéz"`, `>4 · Nehéz</output>`)
 	}
 }
 

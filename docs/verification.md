@@ -7,6 +7,32 @@ validation.
 [Live acceptance](live-acceptance.md) separately records real Gateway sessions,
 virtual passkeys, anonymous guest play, round-robin replicas, restarts and sign-out.
 
+## Bot setup controls — 1 December 2026
+
+Normal, Fischer random and custom creation list **Chess bot - Stockfish** and
+**Chess bot - Patricia** directly under Opponent. Difficulty uses a native
+five-step range input defaulting to **3 · Medium**, with a translated current-level
+label and accessible value text. Existing separate-engine form submissions remain accepted.
+
+`TestBotSetupBrowser` passed with production CSP and
+`CHROMIUM_EXECUTABLE_PATH=/usr/bin/brave` in both themes at
+320/390/768/1440 pixels across all three creators. It covers both bot choices,
+all difficulty names, arrow-key input, submitted values, guest draft retention,
+HTMX navigation and custom-validation recovery. No browser/CSP errors or
+horizontal overflow occurred. Four bot-setup screenshots were refreshed;
+[light desktop](screenshots/setup-bot-light-1440.png) and
+[dark mobile](screenshots/setup-bot-dark-390.png) were visually reviewed.
+Form-parser regressions cover both engines, legacy submissions, inactive guest
+fields and malformed levels; Hungarian validation checks retain both engine
+choices and the translated slider label.
+
+Checks passed: `go build ./...`, `go vet ./...`, `go test ./... -count=1`,
+`go test -race ./... -count=1`, and Git whitespace checks. The added Hungarian
+validation regression also passed separately with and without the race detector.
+Local HTTP/browser fixtures required execution outside the socket-restricted sandbox. PostgreSQL and real-engine flows were
+skipped with `TEST_DATABASE_URL` and engine test paths unset. No live SSO,
+physical-device acceptance, publication or deployment ran.
+
 ## Mobile piece dragging — 27 November 2026
 
 Playable match boards, puzzle branches and the position editor (including spare

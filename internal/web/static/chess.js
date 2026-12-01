@@ -33,15 +33,23 @@
     const opponent = document.querySelector('#setup-opponent');
     if (opponent) {
       const selectOpponent = () => {
-        const bot = opponent.value === 'bot';
+        const bot = opponent.value.startsWith('bot:');
         document.querySelectorAll('[data-guest-fields]').forEach(panel => { panel.hidden = bot; });
         document.querySelectorAll('[data-bot-fields]').forEach(panel => { panel.hidden = !bot; });
         const name = document.querySelector('#setup input[name=name]');
         name.required = !bot;
-        document.querySelectorAll('#setup [data-bot-fields] select').forEach(select => { select.disabled = !bot; });
+        document.querySelector('#setup-bot-level').disabled = !bot;
       };
       on(opponent, 'change', selectOpponent);
       selectOpponent();
+      const level = document.querySelector('#setup-bot-level');
+      const showDifficulty = () => {
+        const label = Array.from(level.list.options).find(option => option.value === level.value).label;
+        document.querySelector('#setup-bot-difficulty').value = label;
+        level.setAttribute('aria-valuetext', label);
+      };
+      on(level, 'input', showDifficulty);
+      showDifficulty();
     }
 
     const editor = document.querySelector('#editor-board');

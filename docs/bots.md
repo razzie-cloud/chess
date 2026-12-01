@@ -165,9 +165,10 @@ forfeit the match. Back up the new job table with the ordinary Chess database.
 
 ## New-match experience
 
-Normal, Fischer random and custom setup all offer **Guest with a private link**
-or **Chess bot**, followed by an engine selector and five relative difficulty choices. Choosing a bot
-removes the guest-name requirement, preserves the inactive guest draft, and uses
+Normal, Fischer random and custom setup all offer **Guest with a private link**,
+**Chess bot - Stockfish** or **Chess bot - Patricia**, with a five-step difficulty
+slider from Easiest to Hardest, defaulting to **3 · Medium**, and a label showing
+the current level. Choosing a bot removes the guest-name requirement, preserves the inactive guest draft, and uses
 the selected bot name in Sessions, Archive and match titles. Your White/Black
 choice still controls orientation and seat; imported games retain their side to
 move. If the bot plays first, creating the match immediately queues its move.

@@ -196,6 +196,9 @@ func (s *Server) page(r *http.Request, title string) Page {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p Page, status int) {
 	if name == "setup" {
 		p.Editor = p.Setup.Mode == "custom"
+		if p.Setup.Opponent == "bot" && p.Setup.BotEngine == "" {
+			p.Setup.BotEngine = "stockfish"
+		}
 		p.SetupSource = setupSource(r, p.Setup)
 		p.PreviewFEN = game.StartFEN
 		if p.Setup.Mode == "chess960" {
@@ -298,20 +301,19 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "setup", p, 200)
 }
-func formBotLevel(r *http.Request) int {
-	if r.FormValue("opponent") != "bot" {
-		return 0
-	}
-	level, err := strconv.Atoi(r.FormValue("bot_level"))
-	if err != nil {
-		return -1
-	}
-	return level
-}
 func setupForm(r *http.Request) store.Setup {
-	setup := store.Setup{Name: r.FormValue("name"), Color: r.FormValue("color"), Mode: r.FormValue("mode"), FEN: r.FormValue("fen"), PGN: r.FormValue("pgn"), Chess960Index: r.FormValue("chess960_index"), Opponent: r.FormValue("opponent"), BotLevel: formBotLevel(r)}
-	if setup.Opponent == "bot" {
+	setup := store.Setup{Name: r.FormValue("name"), Color: r.FormValue("color"), Mode: r.FormValue("mode"), FEN: r.FormValue("fen"), PGN: r.FormValue("pgn"), Chess960Index: r.FormValue("chess960_index"), Opponent: r.FormValue("opponent")}
+	if engine, ok := strings.CutPrefix(setup.Opponent, "bot:"); ok {
+		setup.Opponent, setup.BotEngine = "bot", engine
+	} else if setup.Opponent == "bot" {
 		setup.BotEngine = r.FormValue("bot_engine")
+	}
+	if setup.Opponent == "bot" {
+		level, err := strconv.Atoi(r.FormValue("bot_level"))
+		if err != nil {
+			level = -1
+		}
+		setup.BotLevel = level
 	}
 	return setup
 }

@@ -21,7 +21,40 @@ func TestBotSetupBrowser(t *testing.T) {
 			b.Viewport(width, 1100)
 			for _, path := range []string{"/matches/new", "/matches/new?mode=chess960", "/create"} {
 				b.Navigate(f.cfg.Origin + path)
-				b.Run(`await wait(()=>document.querySelector('#setup-opponent'));const name=el('#setup input[name=name]');name.value='Guest draft';const opponent=el('#setup-opponent');opponent.value='bot';opponent.dispatchEvent(new Event('change',{bubbles:true}));assert(!name.required,'bot still needs guest name');const engine=el('[name=bot_engine]');assert(!engine.disabled&&visible(engine)&&engine.options.length===2,'engine choices');engine.value='patricia';const level=el('[name=bot_level]');assert(!level.disabled&&visible(level)&&level.options.length===5,'difficulty choices');assert(level.options[0].text.includes('Easiest')&&level.options[4].text.includes('Hardest'),'relative names');level.value='4';assert(!visible(name),'guest field visible for bot');assert(!new FormData(el('#setup')).has('uci'),'setup submitted a move');assert(new FormData(el('#setup')).get('bot_level')==='4','difficulty not submitted');assert(document.documentElement.scrollWidth<=innerWidth,'bot setup overflow');opponent.value='guest';opponent.dispatchEvent(new Event('change',{bubbles:true}));assert(name.required&&name.value==='Guest draft'&&level.disabled&&engine.disabled,'guest draft lost');assert(!new FormData(el('#setup')).has('bot_level')&&!new FormData(el('#setup')).has('bot_engine'),'inactive difficulty submitted');opponent.value='bot';opponent.dispatchEvent(new Event('change',{bubbles:true}));assert(level.value==='4'&&engine.value==='patricia','engine or difficulty lost after switch');assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
+				b.Run(`
+await wait(()=>document.querySelector('#setup-opponent'));
+const name=el('#setup input[name=name]');name.value='Guest draft';
+const opponent=el('#setup-opponent');
+assert(opponent.options.length===3,'opponent choices');
+assert(opponent.options[1].text==='Chess bot - Stockfish'&&opponent.options[2].text==='Chess bot - Patricia','engine names');
+assert(!document.querySelector('[name=bot_engine]'),'separate engine selector');
+opponent.value='bot:stockfish';opponent.dispatchEvent(new Event('change',{bubbles:true}));
+assert(!name.required,'bot still needs guest name');
+const level=el('[name=bot_level]');
+assert(!level.disabled&&visible(level)&&level.type==='range'&&level.min==='1'&&level.max==='5'&&level.step==='1','difficulty slider');
+assert(level.value==='3'&&el('#setup-bot-difficulty').value==='3 · Medium','default difficulty');
+for(const [index,label] of ['Easiest','Easy','Medium','Hard','Hardest'].entries()) {
+  level.value=String(index+1);level.dispatchEvent(new Event('input',{bubbles:true}));
+  assert(el('#setup-bot-difficulty').value===String(index+1)+' · '+label,'difficulty name');
+  assert(level.getAttribute('aria-valuetext')===el('#setup-bot-difficulty').value,'accessible difficulty');
+}
+level.value='4';level.dispatchEvent(new Event('input',{bubbles:true}));
+opponent.value='bot:patricia';opponent.dispatchEvent(new Event('change',{bubbles:true}));
+assert(!visible(name),'guest field visible for bot');
+assert(!new FormData(el('#setup')).has('uci'),'setup submitted a move');
+assert(new FormData(el('#setup')).get('bot_level')==='4'&&new FormData(el('#setup')).get('opponent')==='bot:patricia','bot choices not submitted');
+assert(document.documentElement.scrollWidth<=innerWidth,'bot setup overflow');
+opponent.value='guest';opponent.dispatchEvent(new Event('change',{bubbles:true}));
+assert(name.required&&name.value==='Guest draft'&&level.disabled,'guest draft lost');
+assert(!new FormData(el('#setup')).has('bot_level'),'inactive difficulty submitted');
+opponent.value='bot:patricia';opponent.dispatchEvent(new Event('change',{bubbles:true}));
+assert(level.value==='4','difficulty lost after switch');
+level.focus();assert(document.activeElement===level,'slider keyboard focus');
+assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
+				b.Call("Input.dispatchKeyEvent", map[string]any{"type": "keyDown", "key": "ArrowRight", "code": "ArrowRight", "windowsVirtualKeyCode": 39})
+				b.Call("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": "ArrowRight", "code": "ArrowRight", "windowsVirtualKeyCode": 39})
+				b.Run(`assert(el('[name=bot_level]').value==='5'&&el('#setup-bot-difficulty').value==='5 · Hardest','slider arrow key');`)
+
 				if path == "/matches/new" && (width == 390 || width == 1440) {
 					screenshot(t, b, fmt.Sprintf("setup-bot-%s-%d", theme, width))
 				}
@@ -31,9 +64,9 @@ func TestBotSetupBrowser(t *testing.T) {
 	}
 	// Navigation mounts the opponent controls again without replacing the header.
 	b.Navigate(f.cfg.Origin + "/matches/new")
-	b.Run(`const header=el('.cloud-header');el('[popovertarget=new-game-menu]').click();await frame();el('#new-game-menu a[href="/create"]').click();await wait(()=>document.querySelector('#editor-board')&&document.querySelector('#setup-opponent'));assert(el('.cloud-header')===header,'navigation replaced shell');el('#setup-opponent').value='bot';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));el('[name=bot_engine]').value='patricia';el('[name=bot_level]').value='5';el('input[name=source][value=fen]').click();el('#edit-fen').value='bad FEN';el('button[formaction]').click();`)
+	b.Run(`const header=el('.cloud-header');el('[popovertarget=new-game-menu]').click();await frame();el('#new-game-menu a[href="/create"]').click();await wait(()=>document.querySelector('#editor-board')&&document.querySelector('#setup-opponent'));assert(el('.cloud-header')===header,'navigation replaced shell');el('#setup-opponent').value='bot:patricia';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));el('[name=bot_level]').value='5';el('input[name=source][value=fen]').click();el('#edit-fen').value='bad FEN';el('button[formaction]').click();`)
 	waitDocument(t, b, `document.querySelector('[data-error-summary]')`)
-	b.Run(`assert(el('#setup-opponent').value==='bot'&&el('[name=bot_level]').value==='5'&&el('[name=bot_engine]').value==='patricia','validation lost bot selection');assert(!el('[name=name]').required,'error requires guest name');assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
+	b.Run(`assert(el('#setup-opponent').value==='bot:patricia'&&el('[name=bot_level]').value==='5'&&el('#setup-bot-difficulty').value==='5 · Hardest','validation lost bot selection');assert(!el('[name=name]').required,'error requires guest name');assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
 	b.AssertNoErrors()
 }
 
@@ -76,7 +109,7 @@ func TestBotPlayBrowser(t *testing.T) {
 			{"/create", "w", 5},
 		} {
 			b.Navigate(f.cfg.Origin + variant.path)
-			b.Run(fmt.Sprintf(`el('#setup-opponent').value='bot';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));el('[name=bot_engine]').value='%s';el('[name=bot_level]').value='%d';el('[name=color][value=%s]').click();el('#setup').requestSubmit();`, engineName, variant.level, variant.color))
+			b.Run(fmt.Sprintf(`el('#setup-opponent').value='bot:%s';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));el('[name=bot_level]').value='%d';el('[name=color][value=%s]').click();el('#setup').requestSubmit();`, engineName, variant.level, variant.color))
 			waitDocument(t, b, `document.querySelector('#match-board img')`)
 			b.Run(fmt.Sprintf(`assert(!document.querySelector('[data-playing-link],form[action$="/guest-link"]'),'guest credentials in bot match');assert(el('h1').textContent.includes(%q),'difficulty label lost');`, bot.Name(engineName, variant.level)))
 			if variant.color == "b" {
