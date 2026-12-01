@@ -79,13 +79,15 @@ There is no match expiry or automatic match cleanup. See
 [release and rollback](docs/reference.md#release).
 Artwork/dependency notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Stockfish opponents
+## Chess bot opponents
 
-All three new-game forms support guests or five fixed Stockfish difficulties.
+All three new-game forms support guests or a choice of Stockfish and Patricia.
+Each engine offers Easiest, Easy, Medium, Hard and Hardest; strength is relative
+to the selected engine.
 The optional private worker uses one thread with a bounded queue; Chess persists
 bot turns and validates webhook moves transactionally. Build the worker with
-`docker build -f Dockerfile.bot -t razcloud-stockfish:local .`, or use the parent
+`docker build -f Dockerfile.bot -t razcloud-chess-bot:local .`, or use the parent
 repository's ordinary `docker compose up --build -d` for a 1.25 CPU / 512 MiB
 setup. Its main stack includes the worker; set a random 32+ character
 `CHESS_BOT_TOKEN` in the parent's ignored `.env` before starting.
-See [worker configuration and API](docs/stockfish.md).
+See [worker configuration and API](docs/bots.md).

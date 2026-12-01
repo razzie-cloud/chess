@@ -1,0 +1,12 @@
+--- a/engine/src/human.h
++++ b/engine/src/human.h
+@@ -25,0 +26,4 @@
++
++  // Razzie Cloud starts a fresh engine for each turn. Give this turn its
++  // skill's mistake allowance instead of losing it at every process restart.
++  thread_info.cp_accum_loss = thread_info.cp_loss;
+--- a/engine/src/defs.h
++++ b/engine/src/defs.h
+@@ -94 +94 @@
+-constexpr int16_t GameSize = 2000;
++constexpr int16_t GameSize = 4096; // Room for Chess's 2048 plies plus search.

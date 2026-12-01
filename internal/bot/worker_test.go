@@ -49,22 +49,25 @@ func TestWorkerCapacityDeduplicationValidationAndDelivery(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	defer webhook.Close()
-	w := NewWorker(testToken, webhook.URL, "unused", 1)
+	w := NewWorker(testToken, webhook.URL, map[string]string{"stockfish": "unused", "patricia": "patricia-test"}, 1)
 	h := w.Handler()
-	request := Request{uuid.NewString(), "1. e4 *", 3, webhook.URL}
+	request := Request{ID: uuid.NewString(), PGN: "1. e4 *", Level: 3, Webhook: webhook.URL}
 	for _, tc := range []struct {
 		token  string
 		change func(*Request)
 		status int
 	}{
 		{"bad", func(*Request) {}, 401},
+		{testToken, func(r *Request) { r.Engine = "unknown" }, 422},
 		{testToken, func(r *Request) { r.Level = 0 }, 422},
 		{testToken, func(r *Request) { r.Webhook = "http://untrusted.example" }, 422},
 		{testToken, func(r *Request) { r.PGN = "invalid" }, 422},
 		{testToken, func(r *Request) { r.PGN = `[Result "1-0"] 1. e4 1-0` }, 422},
 		{testToken, func(*Request) {}, 202},
+		{testToken, func(r *Request) { r.Engine = "stockfish" }, 202},
 		{testToken, func(*Request) {}, 202},
 		{testToken, func(r *Request) { r.Level = 4 }, 409},
+		{testToken, func(r *Request) { r.Engine = "patricia" }, 409},
 		{testToken, func(r *Request) { r.ID = uuid.NewString() }, 429},
 	} {
 		r := request
@@ -74,8 +77,8 @@ func TestWorkerCapacityDeduplicationValidationAndDelivery(t *testing.T) {
 		}
 	}
 	started, release := make(chan struct{}), make(chan struct{})
-	w.search = func(ctx context.Context, _ string, g *game.Game, level int) (string, error) {
-		if g.Board.Fen() == game.StartFEN || level != 3 {
+	w.search = func(ctx context.Context, _, engine string, g *game.Game, level int) (string, error) {
+		if g.Board.Fen() == game.StartFEN || level != 3 || engine != "stockfish" {
 			t.Error("search lost PGN or difficulty")
 		}
 		close(started)
@@ -113,6 +116,83 @@ func TestWorkerCapacityDeduplicationValidationAndDelivery(t *testing.T) {
 	}
 }
 
+func TestWorkerSharesCapacityAndFIFOAcrossEngines(t *testing.T) {
+	results := make(chan Result, 2)
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var result Result
+		if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+			t.Error(err)
+		}
+		results <- result
+		w.WriteHeader(204)
+	}))
+	defer webhook.Close()
+	w := NewWorker(testToken, webhook.URL, map[string]string{"stockfish": "sf", "patricia": "pa"}, 2)
+	started, release := make(chan string, 2), make(chan struct{})
+	w.search = func(ctx context.Context, binary, engine string, _ *game.Game, _ int) (string, error) {
+		if binary != map[string]string{"stockfish": "sf", "patricia": "pa"}[engine] {
+			t.Errorf("wrong binary %q for %s", binary, engine)
+		}
+		started <- engine
+		select {
+		case <-release:
+			return "e7e5", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); w.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	first := Request{ID: uuid.NewString(), PGN: "1. e4 *", Engine: "stockfish", Level: 1, Webhook: webhook.URL}
+	second := first
+	second.ID, second.Engine = uuid.NewString(), "patricia"
+	if got := enqueue(t, w.Handler(), first, testToken).Code; got != 202 {
+		t.Fatal(got)
+	}
+	select {
+	case got := <-started:
+		if got != "stockfish" {
+			t.Fatal(got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("first engine did not start")
+	}
+	if got := enqueue(t, w.Handler(), second, testToken).Code; got != 202 {
+		t.Fatal(got)
+	}
+	third := second
+	third.ID = uuid.NewString()
+	if got := enqueue(t, w.Handler(), third, testToken).Code; got != 429 {
+		t.Fatalf("capacity is not shared: %d", got)
+	}
+	select {
+	case <-started:
+		t.Fatal("engines ran concurrently")
+	default:
+	}
+	close(release)
+	select {
+	case got := <-started:
+		if got != "patricia" {
+			t.Fatal(got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("second engine did not start")
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		select {
+		case result := <-results:
+			if result.ID != id {
+				t.Fatalf("FIFO lost: %+v", result)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("callback missing")
+		}
+	}
+}
+
 func TestSearchUCIOptionsAndCanonicalCastling(t *testing.T) {
 	// A local protocol double tests command framing without needing Stockfish.
 	log := filepath.Join(t.TempDir(), "commands")
@@ -135,47 +215,62 @@ done
 	if err != nil {
 		t.Fatal(err)
 	}
-	uci, err := Search(t.Context(), script, g, 5)
-	if err != nil || uci != "e1h1" {
-		t.Fatalf("%s %v", uci, err)
-	}
-	data, _ := os.ReadFile(log)
-	for _, command := range []string{"Threads value 1", "Hash value 32", "Ponder value false", "UCI_Chess960 value true", "Skill Level value 20", "position fen " + g.InitialFEN, "go movetime 1000"} {
-		if !strings.Contains(string(data), command) {
-			t.Fatalf("missing %q in %s", command, data)
+	for _, engine := range []string{"stockfish", "patricia"} {
+		if err := os.WriteFile(log, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		uci, err := Search(t.Context(), script, engine, g, 5)
+		if err != nil || uci != "e1h1" {
+			t.Fatalf("%s %v", uci, err)
+		}
+		data, _ := os.ReadFile(log)
+		options := []string{"Threads value 1", "Hash value 32", "UCI_Chess960 value true", "position fen " + g.InitialFEN, "go movetime 1000"}
+		if engine == "patricia" {
+			options = append(options, "Skill_Level value 21", "Move_Overhead value 0")
+		} else {
+			options = append(options, "Ponder value false", "Skill Level value 20")
+		}
+		for _, command := range options {
+			if !strings.Contains(string(data), command) {
+				t.Fatalf("missing %q in %s", command, data)
+			}
 		}
 	}
 }
 
-func TestStockfishRealSearch(t *testing.T) {
-	binary := os.Getenv("STOCKFISH_TEST_PATH")
-	if binary == "" {
-		if p, err := exec.LookPath("stockfish"); err == nil {
-			binary = p
-		}
-	}
-	if binary == "" {
-		t.Skip("set STOCKFISH_TEST_PATH for real engine acceptance")
-	}
-	for _, fen := range []string{game.StartFEN, "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1"} {
-		g, err := game.New(fen, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for level := 1; level <= 5; level++ {
-			move, err := Search(t.Context(), binary, g, level)
-			if err != nil {
+func TestRealEngineSearch(t *testing.T) {
+	for _, engine := range []string{"stockfish", "patricia"} {
+		t.Run(engine, func(t *testing.T) {
+			binary := os.Getenv(strings.ToUpper(engine) + "_TEST_PATH")
+			if binary == "" {
+				if p, err := exec.LookPath(engine); err == nil {
+					binary = p
+				}
+			}
+			if binary == "" {
+				t.Skip("set engine's _TEST_PATH for real engine acceptance")
+			}
+			for _, fen := range []string{game.StartFEN, "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1"} {
+				g, err := game.New(fen, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for level := 1; level <= 5; level++ {
+					move, err := Search(t.Context(), binary, engine, g, level)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := game.LegalMove(g.Board, move, g.Chess960); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			fen, _ := game.Chess960(42)
+			g, _ := game.New(fen, true)
+			if _, err := Search(t.Context(), binary, engine, g, 3); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := game.LegalMove(g.Board, move, g.Chess960); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	fen, _ := game.Chess960(42)
-	g, _ := game.New(fen, true)
-	if _, err := Search(t.Context(), binary, g, 3); err != nil {
-		t.Fatal(err)
+		})
 	}
 }
 
@@ -188,7 +283,7 @@ func TestSearchDeadlineKillsHungEngine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := Search(ctx, script, g, 1); err == nil {
+	if _, err := Search(ctx, script, "stockfish", g, 1); err == nil {
 		t.Fatal("hung engine succeeded")
 	}
 	if time.Since(start) > time.Second {

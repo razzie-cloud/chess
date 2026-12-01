@@ -22,7 +22,7 @@ import (
 
 func enableBot(t *testing.T, f *httpFixture, storage *store.Store) {
 	t.Helper()
-	f.cfg.BotURL = "http://stockfish:8080/jobs"
+	f.cfg.BotURL = "http://chess-bot:8080/jobs"
 	v, err := gatewayidentity.New(t.Context(), f.cfg.AccessGatewayURL, f.cfg.Origin)
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +55,11 @@ func TestBotSetupAndDisabledService(t *testing.T) {
 		r := httptest.NewRequest("GET", f.cfg.Origin+path, nil)
 		f.sign(r, f.owner, false)
 		w := response(f.handler, r)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "5 · Expert") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "5 · Hardest") {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), `value="patricia"`) || !strings.Contains(w.Body.String(), `name="bot_engine"`) {
+			t.Fatal("engine selection missing")
 		}
 	}
 }
@@ -79,50 +82,54 @@ func TestBotCallbackAuthentication(t *testing.T) {
 	}
 }
 
-func TestBotEndToEndWithStockfish(t *testing.T) {
-	binary := os.Getenv("STOCKFISH_TEST_PATH")
-	if binary == "" {
-		t.Skip("set STOCKFISH_TEST_PATH for real engine flow")
-	}
-	storage := httpStore(t)
-	owner := uuid.NewString()
-	created, err := storage.Create(t.Context(), owner, uuid.NewString(), store.Setup{Opponent: "bot", BotLevel: 2, Color: "b", Mode: "standard"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := strings.Repeat("x", 32)
-	callback := httptest.NewServer(BotHandler(storage, token))
-	defer callback.Close()
-	w := bot.NewWorker(token, callback.URL+"/bot/moves", binary, 2)
-	engine := httptest.NewServer(w.Handler())
-	defer engine.Close()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	workerDone, dispatchDone := make(chan struct{}), make(chan struct{})
-	go func() { defer close(workerDone); w.Run(ctx) }()
-	go func() {
-		defer close(dispatchDone)
-		DispatchBots(ctx, storage, engine.URL+"/jobs", callback.URL+"/bot/moves", token)
-	}()
-	defer func() { cancel(); <-workerDone; <-dispatchDone }()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		m, err := storage.Snapshot(t.Context(), created.ID, store.Auth{Owner: owner})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(m.Moves) == 1 {
-			if m.Moves[0].Actor != "bot" || m.Revision != 1 {
-				t.Fatal(m)
+func TestBotEndToEndWithEngines(t *testing.T) {
+	for _, engineName := range []string{"stockfish", "patricia"} {
+		t.Run(engineName, func(t *testing.T) {
+			binary := os.Getenv(strings.ToUpper(engineName) + "_TEST_PATH")
+			if binary == "" {
+				t.Skip("set STOCKFISH_TEST_PATH for real engine flow")
 			}
-			if _, err = storage.ClaimBotJob(t.Context()); err != sql.ErrNoRows {
-				t.Fatalf("job not acknowledged: %v", err)
+			storage := httpStore(t)
+			owner := uuid.NewString()
+			created, err := storage.Create(t.Context(), owner, uuid.NewString(), store.Setup{Opponent: "bot", BotLevel: 2, BotEngine: engineName, Color: "b", Mode: "standard"})
+			if err != nil {
+				t.Fatal(err)
 			}
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+			token := strings.Repeat("x", 32)
+			callback := httptest.NewServer(BotHandler(storage, token))
+			defer callback.Close()
+			w := bot.NewWorker(token, callback.URL+"/bot/moves", map[string]string{engineName: binary}, 2)
+			engine := httptest.NewServer(w.Handler())
+			defer engine.Close()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			workerDone, dispatchDone := make(chan struct{}), make(chan struct{})
+			go func() { defer close(workerDone); w.Run(ctx) }()
+			go func() {
+				defer close(dispatchDone)
+				DispatchBots(ctx, storage, engine.URL+"/jobs", callback.URL+"/bot/moves", token)
+			}()
+			defer func() { cancel(); <-workerDone; <-dispatchDone }()
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				m, err := storage.Snapshot(t.Context(), created.ID, store.Auth{Owner: owner})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(m.Moves) == 1 {
+					if m.Moves[0].Actor != "bot" || m.Revision != 1 {
+						t.Fatal(m)
+					}
+					if _, err = storage.ClaimBotJob(t.Context()); err != sql.ErrNoRows {
+						t.Fatalf("job not acknowledged: %v", err)
+					}
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Fatal("real engine move never reached Chess")
+		})
 	}
-	t.Fatal("real Stockfish move never reached Chess")
 }
 
 func TestBotResultDoesNotRedirect(t *testing.T) {

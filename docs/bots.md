@@ -1,21 +1,21 @@
-# Stockfish bot server and Chess integration
+# Chess bot server and engine integration
 
-The private Stockfish worker is a separate executable and container built from
-this repository. See the [worker verification record](verification.md#stockfish-bots--26-november-2026).
+The private chess bot worker is a separate executable and container built from
+this repository. See the [worker verification record](verification.md#stockfish-and-patricia-bot-engines--1-december-2026).
 
 ## Execution and resource budget
 
 The private worker exposes one application endpoint, `POST /jobs`, and ordinary
 GET/HEAD `/healthz` and `/readyz` probes. It needs no database, volume, Redis,
-public hostname or browser credentials. One FIFO consumer runs one Stockfish
-process at a time. Every search uses `Threads=1`, `Hash=32` MiB, `Ponder=false`
+public hostname or browser credentials. One FIFO consumer runs one engine
+process at a time. Every search uses `Threads=1`, `Hash=32` MiB, no pondering
 and a bounded search time. A fresh process per turn isolates engine state and
 crashes; it is killed and reaped before another starts. Startup performs a real
-search before accepting work. Each subsequent search has a five-second hard
-deadline, including initialization. Failed searches are retried by Chess.
+search with each engine before accepting work. Each subsequent search has a
+five-second hard deadline, including initialization. Failed searches are retried by Chess.
 
 The local container has a hard **1.25 CPU / 512 MiB** limit and a 32-process/thread
-limit. Go uses one processor and a 64 MiB soft memory target; Stockfish's process
+limit. Go uses one processor and a 64 MiB soft memory target; engine process
 memory is additional and stays under the container's shared hard limit. The
 32 MiB hash leaves room for NNUE networks, board history and the HTTP server.
 No pondering or analysis runs between jobs. CPU consumption during ordinary
@@ -29,19 +29,38 @@ return `429` with `Retry-After: 1`. HTTP JSON is limited to 300 KiB and the PGN 
 256 KiB / 2,048 plies. Request IDs deduplicate work currently held by the worker;
 completed IDs are released rather than accumulating an unbounded registry.
 
-| Level | UI label | Stockfish Skill Level | Search budget |
-| --- | --- | --- | --- |
-| 1 | Beginner | 0 | 100 ms |
-| 2 | Easy | 3 | 200 ms |
-| 3 | Medium | 7 | 350 ms |
-| 4 | Hard | 12 | 600 ms |
-| 5 | Expert | 20 | 1,000 ms |
+| Level | UI label | Stockfish `Skill Level` | Patricia `Skill_Level` | Search budget |
+| --- | --- | --- | --- | --- |
+| 1 | Easiest | 0 | 1 | 100 ms |
+| 2 | Easy | 3 | 2 | 200 ms |
+| 3 | Medium | 7 | 4 | 350 ms |
+| 4 | Hard | 12 | 8 | 600 ms |
+| 5 | Hardest | 20 | 21 (full strength) | 1,000 ms |
 
-These are relative presets, without Elo promises. Even minimum-skill Stockfish
-can challenge beginners; strength and search depth depend on hardware and engine
-version. [Stockfish documents the skill and resource controls](https://github.com/official-stockfish/Stockfish/blob/master/src/engine.cpp)
-and [explains weakened play](https://official-stockfish.github.io/docs/stockfish-wiki/Stockfish-FAQ.html).
-Tune these five presets only after human playtesting, preserving the budget.
+Difficulty is relative to the selected engine. These presets make no Elo
+promises, and the same label does not promise equal strength between engines.
+Stockfish's minimum setting can still be challenging for beginners. Both use
+one search thread and 32 MiB hash; Patricia also sets `Move_Overhead=0` because
+these are fixed per-move budgets, not a match clock.
+
+### Patricia build and isolated turns
+
+`tools/build-patricia.sh` builds Patricia 5.1 at commit
+`f1ee4273c6e6068bd6ec0d53ca91c1c391543f85` with an x86-64-v2 CPU baseline,
+matching the amd64 release workflow. The neural networks are embedded in its
+binary; no GPU or external download is required at runtime. CI and the image
+apply the same reviewed `tools/patricia-stateless.patch`:
+
+- Give each fresh-process turn its skill's mistake allowance. Upstream normally
+  carries an accumulated centipawn allowance between turns; restarting on every
+  turn resets it and otherwise undermines the weaker skill levels. Our per-turn
+  allowance changes that behavior, so upstream's estimated ratings do not apply.
+- Increase the history array from 2,000 to 4,096 entries to cover Chess's 2,048
+  imported plies, Patricia's history offset and up to 127 search plies.
+
+Hardest uses Patricia's full-strength mode, which bypasses weakened play.
+Human playtesting remains necessary to assess beginner suitability. Both engines
+are local subprocesses; one shared consumer runs at most one engine at a time.
 
 ## Private HTTP contract
 
@@ -60,10 +79,18 @@ Authorization: Bearer <shared bot credential>
 {
   "id": "faec4656-e0d3-47d9-8831-47d35267f74a",
   "pgn": "[Result \"*\"]\n\n1. e4 *",
+  "engine": "patricia",
   "level": 3,
   "webhook": "http://chess:8082/bot/moves"
 }
 ```
+
+`engine` selects `stockfish` or `patricia`; an omitted/empty engine defaults to
+Stockfish for older clients. `level` is the relative preset 1–5 in the table,
+not a raw engine skill value. Unknown engines or levels return 422 before
+queue admission. Deduplication includes engine selection; an omitted engine
+and explicit `stockfish` are equivalent. All engines share `BOT_QUEUE_SIZE`
+(default 8, range 1–32), including the currently running/callback-delivery job.
 
 The UUID identifies this position revision's job, not a public match capability.
 The request's webhook must **exactly** match the worker's operator-configured
@@ -77,7 +104,7 @@ never follow redirects, so credentials cannot escape via a redirect.
 | `400` | Malformed, oversized, unknown-field or trailing JSON. |
 | `401` | Missing/incorrect bearer credential. |
 | `409` | Held ID reused with different details. |
-| `422` | Invalid UUID, difficulty or webhook; invalid or completed-game PGN. |
+| `422` | Invalid UUID, engine, difficulty or webhook; invalid or completed-game PGN. |
 | `429` | Capacity exhausted or another admission is being validated. |
 
 PGN is parsed and legally replayed before acceptance. Setup/FEN and Chess960
@@ -107,7 +134,7 @@ matches) and `match_bot_jobs`, with at most one current job per match. Creating
 or updating an active match queues its next bot turn **inside the same database
 transaction**. Bot matches start active immediately, retain a viewing link, and
 have no guest playing grant or guest session. The creator can play only their
-chosen color. Difficulty is immutable for that match.
+chosen color. Engine and difficulty are immutable for that match.
 
 A dispatcher in each Chess replica claims a job using a short PostgreSQL
 `FOR UPDATE SKIP LOCKED` lease, then performs HTTP outside the transaction. The
@@ -139,7 +166,7 @@ forfeit the match. Back up the new job table with the ordinary Chess database.
 ## New-match experience
 
 Normal, Fischer random and custom setup all offer **Guest with a private link**
-or **Stockfish bot**, followed by five named difficulty choices. Choosing a bot
+or **Chess bot**, followed by an engine selector and five relative difficulty choices. Choosing a bot
 removes the guest-name requirement, preserves the inactive guest draft, and uses
 the selected bot name in Sessions, Archive and match titles. Your White/Black
 choice still controls orientation and seat; imported games retain their side to
@@ -161,7 +188,7 @@ From the parent repository, set a fresh `CHESS_BOT_TOKEN` in the existing ignore
 `.env` (generate with `openssl rand -hex 32`), then use:
 
 ```sh
-docker compose up --build -d chess stockfish
+docker compose up --build -d chess chess-bot
 ```
 
 The main Compose file includes the worker and builds `chess/Dockerfile.bot`. It
@@ -171,16 +198,17 @@ It is also included with the `docker-compose.none.yml` broker-auth override. No 
 ports, public routes or new persistence volumes are added. Source changes to the
 worker require rebuilding its image; Chess continues using its existing Air setup.
 
-Outside Compose, build `go build -o stockfish-server ./cmd/stockfish-server`,
-install Stockfish and set `STOCKFISH_PATH` if different from
-`/usr/games/stockfish`. Worker configuration is `SERVICE_PORT`, `BOT_TOKEN` or
+Outside Compose, build `go build -o chess-bot-server ./cmd/chess-bot-server`,
+install Stockfish and build Patricia with `bash tools/build-patricia.sh /tmp/patricia`.
+Set `STOCKFISH_PATH` and `PATRICIA_PATH` when different from the defaults
+`/usr/games/stockfish` and `/usr/games/patricia`. Worker configuration is `SERVICE_PORT`, `BOT_TOKEN` or
 `BOT_TOKEN_FILE`, `BOT_WEBHOOK_URL`, and optional `BOT_QUEUE_SIZE`.
 Chess needs `BOT_URL` (full `/jobs` URL), the same `BOT_WEBHOOK_URL` and credential,
 and optional `BOT_PORT`. Existing Chess database/Gateway settings still apply.
 
 For Swarm, the production `infra/docker-stack.yml` includes a private worker
 with one replica, stop-first updates and hard 1.25 CPU / 512 MiB limits. The Chess
-release workflow publishes `ghcr.io/razzie-cloud/chess-stockfish` from
+release workflow publishes `ghcr.io/razzie-cloud/chess-bot` from
 `Dockerfile.bot` beside the ordinary Chess image, using the same `CHESS_IMAGE_TAG`.
 Both images must be published before selecting that release; the deploy helper
 pulls both in preflight. Parent tag selection continues using Chess's shared tag.
@@ -191,13 +219,28 @@ mode. It mounts the secret into both containers as UID/GID 10001, mode 0400;
 `BOT_TOKEN_FILE` reads it without putting credentials in the environment or stack
 output. Production does not need the local `CHESS_BOT_TOKEN` setting in `.env`.
 `CHESS_BOT_QUEUE_SIZE` is exported through infra's Makefile. The private URLs are
-`http://stockfish:8080/jobs` and `http://chess:8082/bot/moves`; neither endpoint is
+`http://chess-bot:8080/jobs` and `http://chess:8082/bot/moves`; neither endpoint is
 published through Caddy. Both Chess replicas coordinate dispatch and callbacks
 through PostgreSQL, and worker readiness participates in deployment acceptance.
-See infra's `docs/operations.md#chess-stockfish-worker` for release and secret
+See infra's `docs/operations.md#chess-bot-worker` for release and secret
 lifecycle details.
 
 The Debian Stockfish package includes its NNUE data and GPL notices. The worker
 image includes those notices and the matching Chess dependency licenses. If
 distributing the built image, provide corresponding Stockfish source under its
 GPL terms; Debian's matching source package identifies the engine source.
+
+## Upgrade from the Stockfish-only worker
+
+Publish the app and `chess-bot` companion image under the same new release tag.
+Migration 00004 gives existing matches and pending jobs `stockfish` without
+changing their saved levels. Missing engine fields from older clients also
+mean Stockfish. Old creation receipts using Beginner/Expert names remain valid.
+
+Stop all old Chess HTTP processes/dispatchers before enabling the new UI;
+old dispatchers do not transmit the persisted engine selection. Deploy the new
+worker and app together, then verify both engines before resuming play. The
+service/image/executable are now `chess-bot`, `ghcr.io/razzie-cloud/chess-bot` and `chess-bot-server`.
+Swarm deployment does not prune the obsolete `<stack>_stockfish` service; remove
+it explicitly after rollout. Local Compose may likewise retain the old service
+container. Preserve the existing `chess_bot_token` secret and PostgreSQL data.

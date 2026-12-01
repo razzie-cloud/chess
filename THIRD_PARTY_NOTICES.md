@@ -72,11 +72,19 @@ malbrecht/chess MIT notice is additionally available at
 `licenses/malbrecht-chess.txt`. Refresh the license inventory when changing
 runtime modules.
 
-## Optional Stockfish worker image
+## Optional chess bot worker image
 
 `Dockerfile.bot` installs the unmodified Debian Stockfish package and copies its
 NNUE data and package copyright notice into the worker image. Stockfish is GPL
 licensed; its notice is `/usr/share/licenses/stockfish/copyright` in that image.
 Upstream source and license: <https://github.com/official-stockfish/Stockfish>.
 Matching Debian source packages: <https://sources.debian.org/src/stockfish/>.
-The ordinary Chess image does not include Stockfish.
+The ordinary Chess image does not include either engine.
+
+The worker also includes Patricia 5.1 by Adam Kulju (MIT), pinned to
+`f1ee4273c6e6068bd6ec0d53ca91c1c391543f85`, including its embedded networks and
+Fathom code (MIT). Source: <https://github.com/Adam-Kulju/Patricia/tree/5.1>.
+The image retains the upstream MIT and Fathom notices under
+`/usr/share/licenses/patricia/`. `tools/patricia-stateless.patch` is a first-party
+adaptation of per-turn weakening and history capacity, retained beside those
+notices. See `docs/bots.md` for its effect on strength estimates.

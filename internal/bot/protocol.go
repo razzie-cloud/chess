@@ -1,4 +1,4 @@
-// Package bot defines the private engine API and bounded Stockfish worker.
+// Package bot defines the private engine API and shared bounded worker.
 package bot
 
 import (
@@ -17,6 +17,7 @@ type Request struct {
 	PGN     string `json:"pgn"`
 	Level   int    `json:"level"`
 	Webhook string `json:"webhook"`
+	Engine  string `json:"engine,omitempty"`
 }
 
 type Result struct {
@@ -25,25 +26,50 @@ type Result struct {
 }
 
 type Difficulty struct {
-	Level  int
-	Name   string
-	Skill  int
-	Millis int
+	Level          int
+	Name           string
+	StockfishSkill int
+	PatriciaSkill  int
+	Millis         int
 }
 
 var Difficulties = []Difficulty{
-	{1, "Beginner", 0, 100},
-	{2, "Easy", 3, 200},
-	{3, "Medium", 7, 350},
-	{4, "Hard", 12, 600},
-	{5, "Expert", 20, 1000},
+	{1, "Easiest", 0, 1, 100},
+	{2, "Easy", 3, 2, 200},
+	{3, "Medium", 7, 4, 350},
+	{4, "Hard", 12, 8, 600},
+	{5, "Hardest", 20, 21, 1000},
 }
 
-func Name(level int) string {
+type Engine struct{ ID, Name string }
+
+var Engines = []Engine{{"stockfish", "Stockfish"}, {"patricia", "Patricia"}}
+
+// Missing engine selections from existing clients continue to mean Stockfish.
+func EngineID(id string) string {
+	if id == "" {
+		return "stockfish"
+	}
+	return id
+}
+
+func EngineName(id string) string {
+	for _, engine := range Engines {
+		if engine.ID == EngineID(id) {
+			return engine.Name
+		}
+	}
+	return ""
+}
+
+func Name(engine string, level int) string {
 	if level < 1 || level > len(Difficulties) {
 		return ""
 	}
-	return "Stockfish · " + Difficulties[level-1].Name
+	if name := EngineName(engine); name != "" {
+		return name + " · " + Difficulties[level-1].Name
+	}
+	return ""
 }
 
 func Authorized(r *http.Request, token string) bool {

@@ -38,7 +38,7 @@ func localizedHTTPError(w http.ResponseWriter, r *http.Request, source string, s
 
 func (p Page) OpponentName(match store.Match) string {
 	if match.BotLevel >= 1 && match.BotLevel <= len(bot.Difficulties) {
-		return p.T("Stockfish · %s", p.T(bot.Difficulties[match.BotLevel-1].Name))
+		return p.T("%s · %s", bot.EngineName(match.BotEngine), p.T(bot.Difficulties[match.BotLevel-1].Name))
 	}
 	return match.GuestName
 }

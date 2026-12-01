@@ -20,18 +20,23 @@ type job struct {
 }
 
 type Worker struct {
-	ingress                chan struct{}
-	Token, Webhook, Binary string
-	queue                  chan job
-	mu                     sync.Mutex
-	jobs                   map[string][32]byte
-	client                 *http.Client
-	search                 func(context.Context, string, *game.Game, int) (string, error)
+	ingress        chan struct{}
+	Token, Webhook string
+	binaries       map[string]string
+	queue          chan job
+	mu             sync.Mutex
+	jobs           map[string][32]byte
+	client         *http.Client
+	search         func(context.Context, string, string, *game.Game, int) (string, error)
 }
 
 // Capacity includes the running search and all queued/delivering jobs.
-func NewWorker(token, webhook, binary string, capacity int) *Worker {
-	return &Worker{ingress: make(chan struct{}, 1), Token: token, Webhook: webhook, Binary: binary, queue: make(chan job, capacity), jobs: make(map[string][32]byte), client: Client(), search: Search}
+func NewWorker(token, webhook string, binaries map[string]string, capacity int) *Worker {
+	paths := make(map[string]string, len(binaries))
+	for engine, binary := range binaries {
+		paths[engine] = binary
+	}
+	return &Worker{ingress: make(chan struct{}, 1), Token: token, Webhook: webhook, binaries: paths, queue: make(chan job, capacity), jobs: make(map[string][32]byte), client: Client(), search: Search}
 }
 
 func (s *Worker) Handler() http.Handler {
@@ -61,7 +66,8 @@ func (s *Worker) enqueue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid JSON", 400)
 		return
 	}
-	if _, err := uuid.Parse(request.ID); err != nil || request.Level < 1 || request.Level > 5 || request.Webhook != s.Webhook || len(request.PGN) > game.MaxPGNBytes {
+	request.Engine = EngineID(request.Engine)
+	if _, err := uuid.Parse(request.ID); err != nil || EngineName(request.Engine) == "" || s.binaries[request.Engine] == "" || request.Level < 1 || request.Level > len(Difficulties) || request.Webhook != s.Webhook || len(request.PGN) > game.MaxPGNBytes {
 		http.Error(w, "Invalid job", 422)
 		return
 	}
@@ -104,7 +110,7 @@ func (s *Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-s.queue:
-			uci, err := s.search(ctx, s.Binary, j.game, j.Level)
+			uci, err := s.search(ctx, s.binaries[j.Engine], j.Engine, j.game, j.Level)
 			if err == nil {
 				payload, _ := json.Marshal(Result{j.ID, uci})
 				for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {

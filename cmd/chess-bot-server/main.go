@@ -23,7 +23,7 @@ func run() error {
 	if level == "" {
 		level = "INFO"
 	}
-	if err := logging.SetupLevel("stockfish-server", level); err != nil {
+	if err := logging.SetupLevel("chess-bot-server", level); err != nil {
 		return errors.New("invalid LOG_LEVEL")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -48,9 +48,14 @@ func run() error {
 			return errors.New("BOT_QUEUE_SIZE must be 1..32")
 		}
 	}
-	binary := os.Getenv("STOCKFISH_PATH")
-	if binary == "" {
-		binary = "/usr/games/stockfish"
+	binaries := map[string]string{
+		"stockfish": "/usr/games/stockfish",
+		"patricia":  "/usr/games/patricia",
+	}
+	for engine := range binaries {
+		if path := os.Getenv(strings.ToUpper(engine) + "_PATH"); path != "" {
+			binaries[engine] = path
+		}
 	}
 	port := os.Getenv("SERVICE_PORT")
 	if port == "" {
@@ -61,10 +66,12 @@ func run() error {
 	}
 	// Do a real bounded search before advertising readiness.
 	g, _ := game.New(game.StartFEN, false)
-	if _, err := bot.Search(ctx, binary, g, 1); err != nil {
-		return errors.New("Stockfish startup search failed")
+	for _, engine := range bot.Engines {
+		if _, err := bot.Search(ctx, binaries[engine.ID], engine.ID, g, 1); err != nil {
+			return errors.New(engine.Name + " startup search failed")
+		}
 	}
-	worker := bot.NewWorker(token, webhook, binary, capacity)
+	worker := bot.NewWorker(token, webhook, binaries, capacity)
 	done := make(chan struct{})
 	go func() { defer close(done); worker.Run(ctx) }()
 	server := &http.Server{Addr: ":" + port, Handler: worker.Handler(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: logging.ServerLogger()}
@@ -76,7 +83,7 @@ func run() error {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	slog.Info("Stockfish worker ready", "event", "server.listening", "queue_capacity", capacity)
+	slog.Info("Chess bot worker ready", "event", "server.listening", "queue_capacity", capacity)
 	err := server.ListenAndServe()
 	stop()
 	<-shutdownDone
@@ -84,14 +91,14 @@ func run() error {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	return errors.New("Stockfish listener failed")
+	return errors.New("Chess bot listener failed")
 }
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck.Run())
 	}
-	_ = logging.Setup("stockfish-server")
+	_ = logging.Setup("chess-bot-server")
 	if err := run(); err != nil {
 		slog.Error(err.Error(), "event", "server.failed")
 		os.Exit(1)

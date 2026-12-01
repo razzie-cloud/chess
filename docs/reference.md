@@ -136,7 +136,7 @@ The script policy permits only local external scripts. chessboard.js requires
 local jQuery and dynamic style attributes; CSP allows those style attributes
 while retaining strict script restrictions. The browser loads embedded assets
 and mate proofs are prepared offline. Bot searches run in the private
-[Stockfish worker](stockfish.md). Feedback tones respect browser audio permission
+[chess bot worker](bots.md). Feedback tones respect browser audio permission
 and reduced motion.
 
 ## Release

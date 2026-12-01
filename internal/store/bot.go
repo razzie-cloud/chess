@@ -32,15 +32,15 @@ func syncBotJob(ctx context.Context, tx *sql.Tx, m Snapshot) error {
 		_, err = tx.ExecContext(ctx, `DELETE FROM match_bot_jobs WHERE match_id=$1`, m.ID)
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO match_bot_jobs(match_id,id,revision,pgn,level) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT(match_id) DO UPDATE SET id=EXCLUDED.id,revision=EXCLUDED.revision,pgn=EXCLUDED.pgn,level=EXCLUDED.level,retry_at=now()
-        WHERE match_bot_jobs.revision<>EXCLUDED.revision`, m.ID, uuid.NewString(), m.Revision, game.ExportPGN(g), m.BotLevel)
+	_, err = tx.ExecContext(ctx, `INSERT INTO match_bot_jobs(match_id,id,revision,pgn,level,engine) VALUES($1,$2,$3,$4,$5,$6)
+        ON CONFLICT(match_id) DO UPDATE SET id=EXCLUDED.id,revision=EXCLUDED.revision,pgn=EXCLUDED.pgn,level=EXCLUDED.level,engine=EXCLUDED.engine,retry_at=now()
+        WHERE match_bot_jobs.revision<>EXCLUDED.revision`, m.ID, uuid.NewString(), m.Revision, game.ExportPGN(g), m.BotLevel, m.BotEngine)
 	return err
 }
 
 type BotJob struct {
-	ID, PGN string
-	Level   int
+	ID, PGN, Engine string
+	Level           int
 }
 
 // A short lease coordinates dispatchers across Chess replicas. No network call
@@ -49,7 +49,7 @@ func (s *Store) ClaimBotJob(ctx context.Context) (BotJob, error) {
 	var out BotJob
 	err := s.DB.QueryRowContext(ctx, `UPDATE match_bot_jobs SET retry_at=now()+interval '30 seconds'
         WHERE match_id=(SELECT match_id FROM match_bot_jobs WHERE retry_at<=now() ORDER BY retry_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id,pgn,level`).Scan(&out.ID, &out.PGN, &out.Level)
+        RETURNING id,pgn,level,engine`).Scan(&out.ID, &out.PGN, &out.Level, &out.Engine)
 	return out, err
 }
 

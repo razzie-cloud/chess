@@ -535,7 +535,7 @@ Docker context, remote, image publication or deployment was changed.
 ## Stockfish bots — 26 November 2026
 
 The private `cmd/stockfish-server` worker and all three match creators now support
-five immutable bot difficulties. The [worker reference](stockfish.md)
+five immutable bot difficulties. The [worker reference](bots.md)
 records queue bounds, durable retries, callback authorization and deployment setup.
 
 Validation used an isolated PostgreSQL container on loopback port 55439, its own
@@ -643,3 +643,46 @@ container bound to loopback with random schemas:
 
 Live Gateway SSO, physical devices and other browsers were not retested. Nothing
 was published or deployed.
+
+
+## Stockfish and Patricia bot engines — 1 December 2026
+
+The worker is now `cmd/chess-bot-server`, packaged in the `chess-bot` companion
+image/service. All three creators offer engine selection and Easiest / Easy /
+Medium / Hard / Hardest. Migration 00004 preserves existing Stockfish matches
+and pending turns. Jobs bind engine and level through persistence and dispatch;
+one FIFO and one capacity limit serve both engines. The
+[bot reference](bots.md) documents mappings, the pinned Patricia build and
+per-turn/history patch, API compatibility and coordinated upgrade procedure.
+
+Checks used a disposable loopback PostgreSQL 17 container, local Stockfish and
+patched Patricia 5.1 executables, and Brave/Chromium with production CSP:
+
+- Chess: `go build ./...`, `go vet ./...`, `go test ./...` and
+  `go test ./... -race` passed. Both test suites passed 224 tests in 19 packages,
+  including real engine searches at every preset, both callback flows,
+  shared-capacity/FIFO checks, migration compatibility and old creation receipts.
+- Browser tests covered all three creators in both themes at
+  320/390/768/1440 pixels; engine and level drafts survive opponent switches,
+  HTMX navigation and validation errors. Both engines played normal, Chess960
+  and custom matches. Desktop/mobile setup screenshots were refreshed and
+  representative light/dark images inspected visually.
+- Infra: `go build ./...`, `go vet ./...` and `go test ./...` passed
+  (132 tests, isolated fake Docker).
+- Parent Compose: ordinary, `storage-demo`, and `docker-compose.none.yml`
+  configurations passed `docker compose --env-file .env.example ... config --quiet`.
+  Parent `make config` passed the offline Swarm validation without deployment.
+- Both `Dockerfile` and `Dockerfile.bot` built on the verified local non-Swarm
+  daemon. `bash tools/check-bot-image.sh razcloud-chess-bot:validation` passed:
+  the Distroless worker started and searched both engines as UID10001 within
+  1.25 CPU / 512 MiB / 32 tasks, read-only and with no network.
+- `bash -n tools/build-patricia.sh tools/check-bot-image.sh`,
+  `bash -n infra/deploy.sh` (parent path), Hungarian JSON validation and Git
+  whitespace checks passed.
+
+Local socket checks ran outside the sandbox after restricted attempts were
+blocked. No images were published, and no production services or database volumes changed.
+Human strength calibration and a live rollout were not performed; the relative
+labels and patched Patricia settings make no Elo promises. Stop old Chess
+processes/dispatchers during upgrade and remove the obsolete Stockfish service
+after the new worker is verified; do not prune unrelated services or volumes.

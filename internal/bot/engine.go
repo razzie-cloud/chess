@@ -15,8 +15,8 @@ import (
 
 // A fresh process bounds crashes, hung engines and per-game state to one job.
 // The worker calls this serially and always reaps the child before starting another.
-func Search(ctx context.Context, binary string, g *game.Game, level int) (string, error) {
-	if level < 1 || level > len(Difficulties) || g.Result != "*" {
+func Search(ctx context.Context, binary, engine string, g *game.Game, level int) (string, error) {
+	if EngineName(engine) == "" || level < 1 || level > len(Difficulties) || g.Result != "*" {
 		return "", errors.New("invalid search")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -56,7 +56,13 @@ func Search(ctx context.Context, binary string, g *game.Game, level int) (string
 	d := Difficulties[level-1]
 	// Always use rook-square castling, matching Chess's canonical move history,
 	// including standard chess (one of the valid Chess960 starting positions).
-	commands := []string{"setoption name Threads value 1", "setoption name Hash value 32", "setoption name Ponder value false", "setoption name UCI_Chess960 value true", fmt.Sprintf("setoption name Skill Level value %d", d.Skill), "ucinewgame", "isready"}
+	commands := []string{"setoption name Threads value 1", "setoption name Hash value 32", "setoption name UCI_Chess960 value true"}
+	if EngineID(engine) == "patricia" {
+		commands = append(commands, "setoption name Move_Overhead value 0", fmt.Sprintf("setoption name Skill_Level value %d", d.PatriciaSkill))
+	} else {
+		commands = append(commands, "setoption name Ponder value false", fmt.Sprintf("setoption name Skill Level value %d", d.StockfishSkill))
+	}
+	commands = append(commands, "ucinewgame", "isready")
 	for _, c := range commands {
 		if err = send(c); err != nil {
 			return "", err

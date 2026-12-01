@@ -44,6 +44,7 @@ type Match struct {
 	CurrentFEN                                                string `db:"current_fen"`
 	Revision                                                  int64
 	BotLevel                                                  int
+	BotEngine                                                 string
 	Status, Result, Reason                                    string
 	Tags                                                      json.RawMessage
 	CreatedAt, UpdatedAt                                      time.Time
@@ -69,6 +70,7 @@ type Setup struct {
 	Chess960Index string `json:",omitempty"`
 	Opponent      string `json:",omitempty"`
 	BotLevel      int    `json:",omitempty"`
+	BotEngine     string `json:",omitempty"`
 }
 type Created struct {
 	ID, PlayingToken, ViewToken string
@@ -106,10 +108,10 @@ func other(c string) string {
 
 type scanner interface{ Scan(...any) error }
 
-const columns = `id,creator_id,creator_name,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,created_at,updated_at,completed_at,bot_level`
+const columns = `id,creator_id,creator_name,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,created_at,updated_at,completed_at,bot_level,bot_engine`
 
 func scanMatch(row scanner) (m Match, e error) {
-	e = row.Scan(&m.ID, &m.CreatorID, &m.CreatorName, &m.CreatorColor, &m.GuestName, &m.Mode, &m.InitialFEN, &m.CurrentFEN, &m.Revision, &m.Status, &m.Result, &m.Reason, &m.Tags, &m.CreatedAt, &m.UpdatedAt, &m.CompletedAt, &m.BotLevel)
+	e = row.Scan(&m.ID, &m.CreatorID, &m.CreatorName, &m.CreatorColor, &m.GuestName, &m.Mode, &m.InitialFEN, &m.CurrentFEN, &m.Revision, &m.Status, &m.Result, &m.Reason, &m.Tags, &m.CreatedAt, &m.UpdatedAt, &m.CompletedAt, &m.BotLevel, &m.BotEngine)
 	return
 }
 
@@ -119,11 +121,11 @@ func (s *Store) Create(ctx context.Context, owner, request string, setup Setup) 
 		return out, ErrInvalid
 	}
 	if setup.Opponent == "bot" {
-		if setup.BotLevel < 1 || setup.BotLevel > 5 {
+		if bot.Name(setup.BotEngine, setup.BotLevel) == "" {
 			return out, ErrInvalid
 		}
-		setup.Name = bot.Name(setup.BotLevel)
-	} else if setup.BotLevel != 0 {
+		setup.Name = bot.Name(setup.BotEngine, setup.BotLevel)
+	} else if setup.BotLevel != 0 || setup.BotEngine != "" {
 		return out, ErrInvalid
 	}
 	if !validID(owner) || !validID(request) || setup.Name != strings.TrimSpace(setup.Name) || utf8.RuneCountInString(setup.Name) < 1 || utf8.RuneCountInString(setup.Name) > 80 || strings.ContainsAny(setup.Name, "\r\n\x00") || (setup.Color != "w" && setup.Color != "b") {
@@ -147,7 +149,12 @@ func (s *Store) Create(ctx context.Context, owner, request string, setup Setup) 
 	var prior, outcome string
 	e = tx.QueryRowContext(ctx, `SELECT digest,resource_id::text,outcome FROM mutation_receipts WHERE actor=$1 AND resource='create' AND request_id=$2`, owner, request).Scan(&prior, &out.ID, &outcome)
 	if e == nil {
-		if prior != digest {
+		// Old Stockfish receipts hashed the former Beginner/Expert names.
+		legacy := setup
+		if setup.Opponent == "bot" && setup.BotEngine == "" {
+			legacy.Name = "Stockfish · " + []string{"Beginner", "Easy", "Medium", "Hard", "Expert"}[setup.BotLevel-1]
+		}
+		if prior != digest && prior != canonical(legacy) {
 			return out, ErrPayload
 		}
 		out.Replay = true
@@ -215,7 +222,7 @@ func (s *Store) Create(ctx context.Context, owner, request string, setup Setup) 
 	}
 	out.ViewToken = Token()
 	tags, _ := json.Marshal(g.Tags)
-	if _, e = tx.ExecContext(ctx, `INSERT INTO matches(id,creator_id,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,completed_at,creator_name,bot_level) VALUES($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12,$13,$14)`, out.ID, owner, setup.Color, setup.Name, setup.Mode, g.InitialFEN, g.Board.Fen(), status, g.Result, g.Reason, string(tags), completed, setup.CreatorName, setup.BotLevel); e != nil {
+	if _, e = tx.ExecContext(ctx, `INSERT INTO matches(id,creator_id,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,completed_at,creator_name,bot_level,bot_engine) VALUES($1,$2,$3,$4,$5,$6,$7,0,$8,$9,$10,$11,$12,$13,$14,$15)`, out.ID, owner, setup.Color, setup.Name, setup.Mode, g.InitialFEN, g.Board.Fen(), status, g.Result, g.Reason, string(tags), completed, setup.CreatorName, setup.BotLevel, bot.EngineID(setup.BotEngine)); e != nil {
 		return Created{}, e
 	}
 	for i, m := range g.Moves {

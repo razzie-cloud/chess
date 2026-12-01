@@ -3,21 +3,27 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/stockfish-server ./cmd/stockfish-server
+RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/chess-bot-server ./cmd/chess-bot-server
 
 FROM debian:trixie-slim AS engine
-RUN apt-get update && apt-get install -y --no-install-recommends stockfish \
+RUN apt-get update && apt-get install -y --no-install-recommends stockfish git ca-certificates g++ make patch \
     && mkdir -p /usr/share/stockfish
+COPY tools/build-patricia.sh tools/patricia-stateless.patch /tools/
+RUN bash /tools/build-patricia.sh /src/patricia
 
 FROM gcr.io/distroless/cc-debian13:nonroot
-COPY --from=build /out/stockfish-server /usr/local/bin/stockfish-server
+COPY --from=build /out/chess-bot-server /usr/local/bin/chess-bot-server
 COPY --from=engine /usr/games/stockfish /usr/games/stockfish
+COPY --from=engine /src/patricia/engine/patricia /usr/games/patricia
 COPY --from=engine /usr/share/stockfish/ /usr/share/stockfish/
 COPY --from=engine /usr/share/doc/stockfish/copyright /usr/share/licenses/stockfish/copyright
+COPY --from=engine /src/patricia/LICENSE /usr/share/licenses/patricia/LICENSE
+COPY --from=engine /src/patricia/engine/src/fathom/LICENSE.txt /usr/share/licenses/patricia/fathom-LICENSE
+COPY tools/patricia-stateless.patch /usr/share/licenses/patricia/patricia-stateless.patch
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/licenses/chess/
 COPY licenses/ /usr/share/licenses/chess/licenses/
 USER 10001:10001
 ENV SERVICE_PORT=8080 GOMAXPROCS=1 GOMEMLIMIT=64MiB
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD ["/usr/local/bin/stockfish-server", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/stockfish-server"]
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD ["/usr/local/bin/chess-bot-server", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/chess-bot-server"]

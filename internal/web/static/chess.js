@@ -38,7 +38,7 @@
         document.querySelectorAll('[data-bot-fields]').forEach(panel => { panel.hidden = !bot; });
         const name = document.querySelector('#setup input[name=name]');
         name.required = !bot;
-        document.querySelector('#setup select[name=bot_level]').disabled = !bot;
+        document.querySelectorAll('#setup [data-bot-fields] select').forEach(select => { select.disabled = !bot; });
       };
       on(opponent, 'change', selectOpponent);
       selectOpponent();

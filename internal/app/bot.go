@@ -62,7 +62,7 @@ func DispatchBots(ctx context.Context, storage *store.Store, endpoint, webhook, 
 			call, cancel := context.WithTimeout(ctx, 3*time.Second)
 			job, err := storage.ClaimBotJob(call)
 			if err == nil {
-				payload, _ := json.Marshal(bot.Request{ID: job.ID, PGN: job.PGN, Level: job.Level, Webhook: webhook})
+				payload, _ := json.Marshal(bot.Request{ID: job.ID, PGN: job.PGN, Level: job.Level, Engine: job.Engine, Webhook: webhook})
 				r, _ := http.NewRequestWithContext(call, "POST", endpoint, bytes.NewReader(payload))
 				r.Header.Set("Authorization", "Bearer "+token)
 				r.Header.Set("Content-Type", "application/json")

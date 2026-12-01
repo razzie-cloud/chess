@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
 
 func testDatabase(t *testing.T) (*sql.DB, string) {
@@ -48,6 +49,36 @@ func testDatabase(t *testing.T) (*sql.DB, string) {
 	}
 	t.Cleanup(func() { database.Close() })
 	return database, u.String()
+}
+
+func TestBotEngineMigrationPreservesStockfishMatchesAndJobs(t *testing.T) {
+	database, _ := testDatabase(t)
+	root, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, database, root, goose.WithLogger(goose.NopLogger()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.UpTo(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	id, owner, job := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err = database.Exec(`INSERT INTO matches(id,creator_id,creator_color,guest_name,mode,initial_fen,current_fen,bot_level) VALUES($1,$2,'b','Stockfish · Beginner','standard','fixture','fixture',1)`, id, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = database.Exec(`INSERT INTO match_bot_jobs(match_id,id,revision,pgn,level) VALUES($1,$2,0,'*',1)`, id, job); err != nil {
+		t.Fatal(err)
+	}
+	if err = Migrate(t.Context(), database); err != nil {
+		t.Fatal(err)
+	}
+	var matchEngine, jobEngine string
+	var level int
+	if err = database.QueryRow(`SELECT m.bot_engine,j.engine,m.bot_level FROM matches m JOIN match_bot_jobs j ON j.match_id=m.id WHERE m.id=$1`, id).Scan(&matchEngine, &jobEngine, &level); err != nil || matchEngine != "stockfish" || jobEngine != "stockfish" || level != 1 {
+		t.Fatalf("migration changed engine or skill: %s %s %d %v", matchEngine, jobEngine, level, err)
+	}
 }
 
 func TestConcurrentMigrationsAndRestart(t *testing.T) {

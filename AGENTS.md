@@ -10,9 +10,11 @@ definitions, completed progress and pending bot jobs. Puzzle play is stateless: 
 submitted decision from the immutable proof and verify the complete board set;
 never trust client FENs, completion flags or omitted defenses. No Redis, game
 registry, sticky sessions or puzzle runtime solver. Bot matches dispatch durable
-PostgreSQL jobs to the separate bounded `cmd/stockfish-server` worker. Read
-`docs/stockfish.md` before changing bot jobs, callbacks or
-resource limits; keep callbacks on their private listener and validate revision,
+PostgreSQL jobs to the separate bounded `cmd/chess-bot-server` worker. Read
+`docs/bots.md` before changing bot jobs, callbacks or
+resource limits. Engine choice is persisted on matches/jobs; old records default
+to Stockfish. Both engines share one FIFO and the same resource limits. Patricia
+uses the pinned build script and documented per-turn/history patch. Keep callbacks on their private listener and validate revision,
 seat and legality under the match lock. Bot matches must never gain guest grants.
 Use pgx/database/sql, go-rel and append-only Goose migrations. Lock a match before
 its grants/session/receipts. Puzzle completion uses a monotonic owner-scoped bit

@@ -53,6 +53,7 @@ type Page struct {
 	Setup                                                                     store.Setup
 	BotEnabled                                                                bool
 	Difficulties                                                              []bot.Difficulty
+	BotEngines                                                                []bot.Engine
 	Archive, Editor                                                           bool
 	Puzzle                                                                    any
 }
@@ -190,7 +191,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) page(r *http.Request, title string) Page {
 	u, _ := r.Context().Value(key{}).(identity)
 	locale := requestLanguage(r)
-	return Page{Language: locale, Title: locale.T(title), User: u, Origin: s.cfg.Origin, ShareOrigin: s.cfg.ShareOrigin, Home: s.cfg.LandingOrigin, Account: s.verifier.AccountURL(s.cfg.LandingOrigin), RequestID: uuid.NewString(), BotEnabled: s.cfg.BotURL != "", Difficulties: bot.Difficulties}
+	return Page{Language: locale, Title: locale.T(title), User: u, Origin: s.cfg.Origin, ShareOrigin: s.cfg.ShareOrigin, Home: s.cfg.LandingOrigin, Account: s.verifier.AccountURL(s.cfg.LandingOrigin), RequestID: uuid.NewString(), BotEnabled: s.cfg.BotURL != "", Difficulties: bot.Difficulties, BotEngines: bot.Engines}
 }
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p Page, status int) {
 	if name == "setup" {
@@ -308,7 +309,11 @@ func formBotLevel(r *http.Request) int {
 	return level
 }
 func setupForm(r *http.Request) store.Setup {
-	return store.Setup{Name: r.FormValue("name"), Color: r.FormValue("color"), Mode: r.FormValue("mode"), FEN: r.FormValue("fen"), PGN: r.FormValue("pgn"), Chess960Index: r.FormValue("chess960_index"), Opponent: r.FormValue("opponent"), BotLevel: formBotLevel(r)}
+	setup := store.Setup{Name: r.FormValue("name"), Color: r.FormValue("color"), Mode: r.FormValue("mode"), FEN: r.FormValue("fen"), PGN: r.FormValue("pgn"), Chess960Index: r.FormValue("chess960_index"), Opponent: r.FormValue("opponent"), BotLevel: formBotLevel(r)}
+	if setup.Opponent == "bot" {
+		setup.BotEngine = r.FormValue("bot_engine")
+	}
+	return setup
 }
 
 func (s *Server) refreshChess960(w http.ResponseWriter, r *http.Request) {

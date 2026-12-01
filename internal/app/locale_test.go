@@ -11,11 +11,23 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/razzie-cloud/chess/internal/bot"
 	"github.com/razzie-cloud/chess/internal/game"
 	"github.com/razzie-cloud/chess/internal/puzzle"
 	"github.com/razzie-cloud/chess/internal/store"
 	"github.com/razzie-cloud/chess/internal/web"
 )
+
+func TestBotNamesUseEngineAndRelativeDifficulty(t *testing.T) {
+	p := Page{Language: web.Hungarian}
+	for _, engine := range bot.Engines {
+		for level, want := range []string{"Legkönnyebb", "Könnyű", "Közepes", "Nehéz", "Legnehezebb"} {
+			if got := p.OpponentName(store.Match{BotEngine: engine.ID, BotLevel: level + 1}); got != engine.Name+" · "+want {
+				t.Fatalf("bot name %q", got)
+			}
+		}
+	}
+}
 
 func TestChessLanguageNegotiation(t *testing.T) {
 	f := newHTTPFixture(t, nil)
