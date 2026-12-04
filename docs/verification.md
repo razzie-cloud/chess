@@ -866,3 +866,21 @@ Validation:
 
 Live browser downloading and database-backed authorization were not rerun.
 Nothing was committed, pushed, published or deployed.
+
+## Fireworks acceptance after empty Sessions redirect — 4 December 2026
+
+[Checks run 47437452126](https://github.com/razzie-cloud/chess/actions/runs/47437452126)
+failed because the fireworks navigation test waited for `/matches` after the
+last game completed. An empty Sessions list redirects to `/matches/new`.
+The assertion now waits for that destination and its setup form before checking
+that navigation removed the fireworks and produced no CSP violations.
+
+The committed source reproduced the same timeout in an isolated source copy.
+With the correction, all five fireworks scenarios passed three consecutive runs.
+Build, vet and formatting passed. The full ordinary suite passed 258 tests in
+20 packages using disposable loopback PostgreSQL 17, Brave/Chromium and real
+Stockfish/Patricia binaries from the local validation image. The isolated copy
+kept generated browser screenshots out of the working tree.
+The full race suite also passed the same 258 tests with those fixtures enabled.
+Container builds, release publishing and a remote CI rerun were not performed;
+no push or deployment was requested.

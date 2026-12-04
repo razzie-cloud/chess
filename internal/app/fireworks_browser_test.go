@@ -76,7 +76,7 @@ func TestBrowserWinFireworks(t *testing.T) {
 				b.Call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "reduce"}}})
 				b.Run(`await wait(()=>!document.querySelector('.fireworks'));fireworks.play();assert(!document.querySelector('.fireworks'),'reduced motion started fireworks');`)
 				b.Call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "no-preference"}}})
-				b.Run(`fireworks.play();assert(document.querySelector('.fireworks'),'motion preference did not update');el('.app-nav a[href="/matches"]').click();await wait(()=>location.pathname==='/matches'&&!document.querySelector('#match-panel'));assert(!document.querySelector('.fireworks'),'navigation kept fireworks');assert(cspErrors.length===0,'fireworks violated CSP');`)
+				b.Run(`fireworks.play();assert(document.querySelector('.fireworks'),'motion preference did not update');el('.app-nav a[href="/matches"]').click();await wait(()=>location.pathname==='/matches/new'&&document.querySelector('#setup')&&!document.querySelector('#match-panel'));assert(!document.querySelector('.fireworks'),'navigation kept fireworks');assert(cspErrors.length===0,'fireworks violated CSP');`)
 			}
 			b.AssertNoErrors()
 		})
