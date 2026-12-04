@@ -285,7 +285,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, e)
 		return
 	}
-	if len(rows) == 0 && !f.Archive && f.Search == "" && f.Status == "" && f.Before == "" {
+	if r.URL.Path == "/" && len(rows) == 0 && !f.Archive && f.Search == "" && f.Status == "" && f.Before == "" {
 		http.Redirect(w, r, "/matches/new", http.StatusSeeOther)
 		return
 	}

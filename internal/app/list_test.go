@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,12 +28,15 @@ func TestEmptySessionsRedirect(t *testing.T) {
 				if w.Code != status || status == http.StatusSeeOther && w.Header().Get("Location") != "/matches/new" {
 					t.Fatalf("%s (HTMX=%t): status=%d headers=%v", path, hx, w.Code, w.Header())
 				}
+				if path == "/matches" && !strings.Contains(w.Body.String(), "No matches here yet.") {
+					t.Fatalf("%s (HTMX=%t): missing empty sessions message", path, hx)
+				}
 			}
 		}
 	}
-	paths := []string{"/", "/matches"}
+	paths := []string{"/"}
 	check(paths, http.StatusSeeOther)
-	check([]string{"/matches/archive"}, http.StatusOK)
+	check([]string{"/matches", "/matches/archive"}, http.StatusOK)
 	for _, owner := range []string{f.owner, uuid.NewString()} {
 		pgn := "1. e4 *"
 		if owner == f.owner {
@@ -43,7 +47,7 @@ func TestEmptySessionsRedirect(t *testing.T) {
 		}
 	}
 	check(paths, http.StatusSeeOther)
-	check([]string{"/matches/archive"}, http.StatusOK)
+	check([]string{"/matches", "/matches/archive"}, http.StatusOK)
 	for _, pgn := range []string{"", "1. e4 *"} {
 		if _, err := s.Create(t.Context(), f.owner, uuid.NewString(), store.Setup{Name: "Opponent", Color: "w", Mode: "standard", PGN: pgn}); err != nil {
 			t.Fatal(err)
@@ -64,12 +68,12 @@ func TestBrowserEmptySessionsRedirect(t *testing.T) {
 		for _, width := range []int{320, 390, 768, 1440} {
 			b.Viewport(width, 1000)
 			b.Navigate(f.cfg.Origin + "/matches/archive")
-			b.Run(`window.header=el('.cloud-header');el('.app-nav a[href="/matches"]').click();await wait(()=>location.pathname==='/matches/new'&&document.querySelector('#setup'));await frame();assert(el('.cloud-header')===header,'redirect replaced shell');assert(el('[popovertarget=new-game-menu]').getAttribute('aria-current')==='page','new game marker missing');assert(document.documentElement.scrollWidth<=innerWidth,'setup overflow');assert(cspErrors.length===0,'CSP violation');`)
+			b.Run(`window.header=el('.cloud-header');el('.app-nav a[href="/matches"]').click();await wait(()=>location.pathname==='/matches'&&document.querySelector('.match-list'));await frame();assert(el('.cloud-header')===header,'navigation replaced shell');assert(el('.app-nav a[href="/matches"]').getAttribute('aria-current')==='page','sessions marker missing');assert(el('.match-list').textContent.includes('No matches here yet.'),'empty sessions message missing');assert(document.documentElement.scrollWidth<=innerWidth,'sessions overflow');assert(cspErrors.length===0,'CSP violation');`)
 		}
 	}
 	b.Eval("setTimeout(()=>history.back(),0)")
 	waitDocument(t, b, `location.pathname==='/matches/archive'&&document.querySelector('.match-list')`)
 	b.Eval("setTimeout(()=>history.forward(),0)")
-	waitDocument(t, b, `location.pathname==='/matches/new'&&document.querySelector('#setup')`)
+	waitDocument(t, b, `location.pathname==='/matches'&&document.querySelector('.match-list')`)
 	b.AssertNoErrors()
 }

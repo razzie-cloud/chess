@@ -36,6 +36,9 @@ The signed-in host routes `/matches`, `/matches/archive`, `/matches/new`,
 Gateway's valid request-bound v4.public assertion, UUID and matching name.
 Authentication belongs to Gateway; Chess never owns cloud login cookies.
 
+Opening `/` with no current matches redirects to `/matches/new`; explicit
+Sessions links keep the list visible even when empty.
+
 New game is the first navigation item, with normal, Fischer random and custom
 setup choices. Sessions and Archive show the latest stored position on each
 match card. Their navigation labels replace redundant page headings, as on the
