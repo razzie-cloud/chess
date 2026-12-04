@@ -105,7 +105,8 @@ func Start(route func(Request) Response) *Browser {
 			}
 		}
 	}()
-	deadline := time.Now().Add(10 * time.Second)
+	// Cold CI runners can take longer to publish the DevTools endpoint.
+	deadline := time.Now().Add(30 * time.Second)
 	port := waitDevToolsPort(filepath.Join(profile, "DevToolsActivePort"), deadline)
 	if port == "" {
 		panic("Chromium did not start; check CHROMIUM_EXECUTABLE_PATH")
@@ -341,7 +342,7 @@ func Main(fn func()) {
 // Keep assertions inside the real browser; wait on observable behavior rather than sleeps.
 const Helpers = `
 const assert=(ok,message)=>{if(!ok)throw Error(message||'assertion failed')};
-const wait=async(fn)=>{const end=Date.now()+5000;while(!fn()){if(Date.now()>end)throw Error('timed out: '+fn);await new Promise(r=>setTimeout(r,20));}};
+const wait=async(fn,timeout=5000)=>{const end=Date.now()+timeout;while(!fn()){if(Date.now()>end)throw Error('timed out: '+fn);await new Promise(r=>setTimeout(r,20));}};
 const el=s=>{const e=document.querySelector(s);assert(e,'missing '+s);return e};
 const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
 const button=name=>{const e=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===name&&visible(e));assert(e,'missing button '+name);return e};

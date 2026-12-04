@@ -7,6 +7,35 @@ validation.
 [Live acceptance](live-acceptance.md) separately records real Gateway sessions,
 virtual passkeys, anonymous guest play, round-robin replicas, restarts and sign-out.
 
+## CI browser deadlines — 2 December 2026
+
+The [v1.2.1 Checks run](https://github.com/razzie-cloud/chess/actions/runs/46765128705)
+failed in `TestBotSetupBrowser` because Chromium did not publish its DevTools port
+within ten seconds. The printed DBus messages preceded the actual startup-timeout
+panic. The [branch run](https://github.com/razzie-cloud/chess/actions/runs/46765118998)
+passed ordinary tests, then failed `TestBotPlayBrowser` under the race detector
+while waiting five seconds for a bot reply.
+
+Browser startup now allows thirty seconds. Real bot move assertions allow ten
+seconds for dispatch, engine initialization/search, callback and browser polling;
+the engine alone has a five-second hard deadline. Other browser assertions retain
+their five-second default. Bot acceptance logs the engine, setup path and level.
+
+Controlled local checks with Chrome for Testing reproduced both failures before
+the change: an eleven-second browser-launch delay hit the startup deadline, and
+a three-second delay before starting real Stockfish hit the bot-reply deadline
+under `-race`. Both checks passed after the change. Three real-engine browser
+runs under the race detector also passed before the change, consistent with
+intermittent timing failures rather than a deterministic setup regression.
+
+After the change, `go build ./...`, `go vet ./...`, `go test ./... -count=1`
+and `go test -race ./... -count=1` passed. Each complete suite passed 226
+tests/subtests across 19 packages with Chrome for Testing, both real engines
+and a disposable loopback PostgreSQL 17 container. Formatting and whitespace
+checks passed. Local socket tests required execution outside the sandbox.
+Generated screenshots were restored. GitHub CI and live Gateway acceptance
+were not rerun; nothing was published or deployed.
+
 ## Bot setup controls — 1 December 2026
 
 Normal, Fischer random and custom creation list **Chess bot - Stockfish** and
