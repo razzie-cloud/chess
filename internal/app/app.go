@@ -42,6 +42,7 @@ type identity struct {
 	Admin    bool
 }
 type Page struct {
+	UndoApprovalExpiry string
 	web.Language
 	Title, Error, Notice, PlayingURL, ViewURL, Base, Opening, RequestID, Next string
 	Search, FilterStatus, SetupSource, PreviewFEN                             string
@@ -72,6 +73,7 @@ type State struct {
 	Turn        string       `json:"turn"`
 	CheckSquare string       `json:"checkSquare"`
 	BotTurn     bool         `json:"botTurn"`
+	CanUndo     bool         `json:"canUndo"`
 }
 
 func New(cfg config.Config, s *store.Store, v *gatewayidentity.Verifier, h *health.Monitor) (http.Handler, error) {
@@ -102,7 +104,7 @@ func (s *Server) routes() {
 	p.HandleFunc("POST /create/validate", s.validate)
 	p.HandleFunc("GET /matches/{id}", s.matchPage)
 	p.HandleFunc("GET /matches/{id}/state", s.matchState)
-	for _, action := range []string{"moves", "resign", "guest-link", "view-link", "delete"} {
+	for _, action := range []string{"moves", "resign", "undo", "undo-approve", "undo-reject", "guest-link", "view-link", "delete"} {
 		p.HandleFunc("POST /matches/{id}/"+action, s.mutate)
 	}
 	p.HandleFunc("POST /matches/{id}/presence", s.presence)
@@ -118,6 +120,9 @@ func (s *Server) routes() {
 	}
 	g.HandleFunc("POST /play/{id}/moves", s.mutate)
 	g.HandleFunc("POST /play/{id}/resign", s.mutate)
+	for _, action := range []string{"undo", "undo-approve", "undo-reject"} {
+		g.HandleFunc("POST /play/{id}/"+action, s.mutate)
+	}
 	for _, format := range []string{"fen", "pgn", "gif"} {
 		p.HandleFunc("GET /matches/{id}/export/"+format, s.export)
 	}
@@ -482,6 +487,12 @@ func (s *Server) matchData(r *http.Request, m store.Snapshot) Page {
 	}
 	p.Title = p.T("%s vs %s", host, p.OpponentName(m.Match))
 	p.Match = &m
+	if m.UndoStatus == "approved" && m.UndoApprovedAt != nil {
+		expires := m.UndoApprovedAt.Add(30 * time.Second)
+		if time.Now().Before(expires) {
+			p.UndoApprovalExpiry = expires.UTC().Format(time.RFC3339Nano)
+		}
+	}
 	base := "/matches/" + m.ID
 	if m.Role == "guest" {
 		base = "/play/" + m.ID
@@ -490,7 +501,7 @@ func (s *Server) matchData(r *http.Request, m store.Snapshot) Page {
 		base = "/watch/" + r.PathValue("token")
 	}
 	p.Base = base
-	st := State{ID: m.ID, Revision: m.Revision, FEN: m.CurrentFEN, Color: m.Color, Status: m.Status, Result: m.Result, History: m.Moves, Viewers: m.Viewers}
+	st := State{CanUndo: m.UndoTarget() >= 0 && m.UndoStatus != "pending", ID: m.ID, Revision: m.Revision, FEN: m.CurrentFEN, Color: m.Color, Status: m.Status, Result: m.Result, History: m.Moves, Viewers: m.Viewers}
 	if m.ViewToken != "" {
 		p.ViewURL = s.cfg.ShareOrigin + "/watch/" + m.ViewToken
 		st.ViewURL = p.ViewURL
@@ -516,7 +527,7 @@ func (s *Server) matchData(r *http.Request, m store.Snapshot) Page {
 				}
 			}
 		}
-		if m.Status == "active" && m.Color != "" && (board.SideToMove == 0) == (m.Color == "w") {
+		if m.Status == "active" && m.UndoStatus != "pending" && m.Color != "" && (board.SideToMove == 0) == (m.Color == "w") {
 			for _, mv := range board.LegalMoves() {
 				st.Legal = append(st.Legal, mv.Uci(board))
 			}
@@ -594,7 +605,7 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 	if action == "guest-replace" && secret == "" {
 		p.Notice = p.T("The replacement committed. Replace the playing link again if its response was lost.")
 	}
-	if r.Header.Get("HX-Request") == "true" && action == "move" {
+	if r.Header.Get("HX-Request") == "true" && (action == "move" || strings.HasPrefix(action, "undo")) {
 		s.render(w, r, "state", p, 200)
 	} else {
 		s.render(w, r, "match", p, 200)

@@ -95,6 +95,33 @@ together with the match revision, outcome and receipt. Deletion cascades to
 the match's moves, capabilities, guest sessions and presence records. Creation
 receipts retain a minimal tombstone so a retry cannot recreate a deleted match.
 
+## Undo
+
+Players can request Undo from the game menu. It takes back the requester's
+last move and any reply, restoring the full position and returning the turn to
+the requester. Undo is grey and disabled until that player has a move to take
+back. It is also available after a completed game when history exists.
+
+Human opponents see Approve undo / Reject undo controls. The requester sees a
+pending banner and an approval/rejection alert when the opponent decides. Moves
+pause while a request is pending. Only the opposing seat can decide; viewers
+have no undo controls. Requests and results survive reloads and replica changes. Human approval notices
+expire 30 seconds after approval; polling and reloads do not restart the timer.
+Rejection preserves the position; approval updates history, exports, opening
+recognition and game outcome together. Match revisions and receipts protect
+stale requests and retries. Replacing/revoking the playing link or resigning
+rejects a pending request so it cannot strand the match.
+
+Both bot engines approve immediately, including while thinking, without showing
+undo notices. Undo cancels the
+obsolete bot job and ignores its later callbacks. Undoing a bot reply also takes
+back the human move that prompted it.
+
+Migrations 00005–00006 add undo fields and the approval timestamp without changing
+existing match history. Update
+all Chess HTTP replicas before using Undo: older processes do not enforce the
+pending-request pause. No worker protocol or worker image change is required.
+
 ## Rules, editor and exports
 
 Runtime moves are strict UCI. Castling is stored as king-to-own-rook; ordinary

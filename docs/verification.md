@@ -7,6 +7,58 @@ validation.
 [Live acceptance](live-acceptance.md) separately records real Gateway sessions,
 virtual passkeys, anonymous guest play, round-robin replicas, restarts and sign-out.
 
+## Undo approval flow — 4 December 2026
+
+Human approval messages now expire 30 seconds after approval, with a durable
+approval timestamp from migration 00006. The browser removes the complete banner
+at the deadline; server rendering omits expired notices. Polling, further moves,
+retries and reloads do not extend the deadline. Bot matches show no undo notices
+and continue to approve immediately. Rejection and pending messages retain their
+existing behavior.
+
+Renderer regressions cover 29/31-second approvals, rejection/pending notices,
+bot matches and viewers. The browser regression ages a committed approval to
+exercise timed removal, reloads and a later unrelated state update. Both undo
+browser flows passed normally and with the race detector, using production CSP
+and disposable PostgreSQL. Build/vet and the full ordinary and race suites also
+passed (216 tests/subtests across 19 packages in each suite). Live SSO and real-engine acceptance were not rerun.
+
+Undo lives in Game menu, alongside Resign. It closes the menu when submitted;
+only pending requests and result messages occupy the sidebar. Menu controls
+track state changes and receive fresh request IDs for repeated undo requests.
+After this placement change, build/vet and the three targeted undo/menu browser
+tests passed normally and with the race detector. These include desktop/mobile layout and first-move
+availability, repeated requests, approval/rejection and bot approval. Menu and
+pending-request screenshots were refreshed.
+
+Undo returns to the position before the requester's latest move, taking back
+any reply too. Human opponents approve or reject from the sidebar; moves pause
+until their decision. Pending and rejection banners persist through reloads; approval notices last
+30 seconds.
+Both bot engines approve immediately and obsolete bot callbacks cannot restore
+undone moves. Undo is grey and disabled before the player's first move.
+
+Store regressions cover both seats, pre-move denial, requester/viewer denial,
+pending move blocking, rejection, approval retries, guest-link replacement,
+completed-game reopening, concurrent decisions and both engines before/after
+their reply. They use random schemas and one-connection pools where applicable.
+
+Two production-CSP browser tests passed normally and with the race detector,
+using Brave and disposable loopback PostgreSQL 17. Separate host/guest browser
+sessions exercised requests, rejection, approval, outcome polling, reloads,
+viewer exclusion and bot auto-approval while a search was pending. The board
+stayed mounted. Both themes passed 320/390/768/1440-pixel overflow checks; the
+[light desktop](screenshots/undo-pending-light-1440.png) and
+[dark mobile](screenshots/undo-pending-dark-390.png) screenshots were inspected.
+No browser or CSP errors occurred.
+
+Build, vet, the full ordinary suite and the full race suite passed (208
+tests/subtests across 19 packages in each suite), with disposable PostgreSQL
+enabled. Formatting and whitespace checks passed. Full-suite browser and real-engine
+executables were unset; bot undo integration uses authenticated durable job
+callbacks rather than launching engine processes. Live Gateway/physical-device
+acceptance, publication and deployment were not run.
+
 ## CI browser deadlines — 2 December 2026
 
 The [v1.2.1 Checks run](https://github.com/razzie-cloud/chess/actions/runs/46765128705)

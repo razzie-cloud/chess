@@ -46,6 +46,9 @@ type Match struct {
 	BotLevel                                                  int
 	BotEngine                                                 string
 	Status, Result, Reason                                    string
+	UndoColor, UndoStatus                                     string
+	UndoPly                                                   int
+	UndoApprovedAt                                            *time.Time
 	Tags                                                      json.RawMessage
 	CreatedAt, UpdatedAt                                      time.Time
 	CompletedAt                                               *time.Time
@@ -108,10 +111,10 @@ func other(c string) string {
 
 type scanner interface{ Scan(...any) error }
 
-const columns = `id,creator_id,creator_name,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,created_at,updated_at,completed_at,bot_level,bot_engine`
+const columns = `id,creator_id,creator_name,creator_color,guest_name,mode,initial_fen,current_fen,revision,status,result,reason,tags,created_at,updated_at,completed_at,bot_level,bot_engine,undo_color,undo_status,undo_ply,undo_approved_at`
 
 func scanMatch(row scanner) (m Match, e error) {
-	e = row.Scan(&m.ID, &m.CreatorID, &m.CreatorName, &m.CreatorColor, &m.GuestName, &m.Mode, &m.InitialFEN, &m.CurrentFEN, &m.Revision, &m.Status, &m.Result, &m.Reason, &m.Tags, &m.CreatedAt, &m.UpdatedAt, &m.CompletedAt, &m.BotLevel, &m.BotEngine)
+	e = row.Scan(&m.ID, &m.CreatorID, &m.CreatorName, &m.CreatorColor, &m.GuestName, &m.Mode, &m.InitialFEN, &m.CurrentFEN, &m.Revision, &m.Status, &m.Result, &m.Reason, &m.Tags, &m.CreatedAt, &m.UpdatedAt, &m.CompletedAt, &m.BotLevel, &m.BotEngine, &m.UndoColor, &m.UndoStatus, &m.UndoPly, &m.UndoApprovedAt)
 	return
 }
 
@@ -461,7 +464,7 @@ func (s *Store) Mutate(ctx context.Context, id string, a Auth, in Mutation) (Sna
 	outcome = in.Action
 	switch in.Action {
 	case "move":
-		if out.Status != "active" {
+		if out.Status != "active" || out.UndoStatus == "pending" {
 			return out, "", ErrConflict
 		}
 		var moves []string
@@ -489,6 +492,8 @@ func (s *Store) Mutate(ctx context.Context, id string, a Auth, in Mutation) (Sna
 			completed = time.Now().UTC()
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE matches SET current_fen=$2,result=$3,reason=$4,status=$5,completed_at=$6,revision=revision+1,updated_at=now() WHERE id=$1`, id, g.Board.Fen(), g.Result, g.Reason, status, completed)
+	case "undo", "undo-approve", "undo-reject":
+		e = mutateUndo(ctx, tx, out, in.Action)
 	case "resign":
 		if out.Status != "active" {
 			return out, "", ErrConflict
@@ -497,7 +502,7 @@ func (s *Store) Mutate(ctx context.Context, id string, a Auth, in Mutation) (Sna
 		if out.Color == "w" {
 			result = "0-1"
 		}
-		_, e = tx.ExecContext(ctx, `UPDATE matches SET result=$2,reason='resignation',status='completed',completed_at=now(),revision=revision+1,updated_at=now() WHERE id=$1`, id, result)
+		_, e = tx.ExecContext(ctx, `UPDATE matches SET undo_status=CASE WHEN undo_status='pending' THEN 'rejected' ELSE undo_status END,result=$2,reason='resignation',status='completed',completed_at=now(),revision=revision+1,updated_at=now() WHERE id=$1`, id, result)
 	case "guest-replace", "guest-revoke", "view-replace", "view-revoke":
 		if out.Role != "owner" {
 			return out, "", ErrDenied
@@ -516,7 +521,7 @@ func (s *Store) Mutate(ctx context.Context, id string, a Auth, in Mutation) (Sna
 			_, e = tx.ExecContext(ctx, `UPDATE match_view_links SET token=$2,generation=generation+1,revoked=$3 WHERE match_id=$1`, id, secret, in.Action == "view-revoke")
 		}
 		if e == nil {
-			_, e = tx.ExecContext(ctx, `UPDATE matches SET revision=revision+1,updated_at=now() WHERE id=$1`, id)
+			_, e = tx.ExecContext(ctx, `UPDATE matches SET undo_status=CASE WHEN $2 AND undo_status='pending' THEN 'rejected' ELSE undo_status END,revision=revision+1,updated_at=now() WHERE id=$1`, id, strings.HasPrefix(in.Action, "guest-"))
 		}
 	case "delete":
 		if out.Role != "owner" || in.Value != "confirmed" {

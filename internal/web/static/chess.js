@@ -166,7 +166,8 @@
     const promotion = document.querySelector('#promotion');
     const viewer = uid();
     const annotations = new Set();
-    let castleKey, selectedPly;
+    let castleKey, selectedPly, undoNoticeTimer;
+    cleaners.push(() => clearTimeout(undoNoticeTimer));
     let state, board, timer, poll, pending = false, uncertain = false, stopped = false, failures = 0, showViewers = false, history = false, promotionMove, promotionRevision, focusBefore;
     const read = () => JSON.parse(document.querySelector('#match-state').dataset.state);
     state = read();
@@ -225,6 +226,15 @@
         }
         castles.querySelectorAll('button').forEach(button => { button.disabled = pending || uncertain || stopped || history; });
       }
+      clearTimeout(undoNoticeTimer);
+      const undoNotice = panel.querySelector('[data-undo-expires]');
+      if (undoNotice) {
+        const remaining = Date.parse(undoNotice.dataset.undoExpires) - Date.now();
+        const dismiss = () => undoNotice.closest('.undo-controls')?.remove();
+        if (remaining <= 0) dismiss();
+        else undoNoticeTimer = setTimeout(dismiss, remaining);
+      }
+      panel.querySelectorAll('[data-match-mutation] button').forEach(button => { button.disabled = pending || uncertain || stopped || (button.hasAttribute('data-undo') && !state.canUndo); });
       document.querySelectorAll('.viewers').forEach(item => { item.hidden = !showViewers; });
       highlight();
     };
@@ -293,6 +303,7 @@
         if (uncertain) {
           uncertain = false;
           form.elements.request_id.value = uid();
+          panel.querySelectorAll('[data-match-mutation] input[name=request_id]').forEach(input => { input.value = uid(); });
           form.elements.uci.value = '';
           reconcile(false, true);
         }
@@ -321,10 +332,11 @@
       return true;
     };
     on(document, 'htmx:beforeRequest', event => {
-      if (event.detail.elt !== form) return;
-      if (uncertain || stopped) { event.preventDefault(); return; }
-      pending = true; poll?.abort(); clearTimeout(timer); connection.textContent = chessText('sendingMove');
-      form.querySelector('button[type=submit]').disabled = true;
+      if (event.detail.elt !== form && !event.detail.elt.matches('[data-match-mutation]')) return;
+      if (pending || uncertain || stopped) { event.preventDefault(); return; }
+      event.detail.elt.closest('[popover]')?.hidePopover();
+      pending = true; poll?.abort(); clearTimeout(timer); connection.textContent = chessText(event.detail.elt === form ? 'sendingMove' : 'sendingRequest');
+      reconcile();
       document.querySelectorAll('#castle-controls button').forEach(button => { button.disabled = true; });
     });
     on(document, 'htmx:beforeSwap', event => {
@@ -335,7 +347,9 @@
         try {
           apply(event.detail.xhr.responseText);
           pending = false; uncertain = false;
-          form.elements.request_id.value = uid(); form.elements.uci.value = ''; connection.textContent = '';
+          form.elements.request_id.value = uid();
+          panel.querySelectorAll('[data-match-mutation] input[name=request_id]').forEach(input => { input.value = uid(); });
+          form.elements.uci.value = ''; connection.textContent = '';
         } catch (_) {
           pending = false; uncertain = true;
           connection.textContent = chessText('updateFailed');
@@ -345,7 +359,7 @@
         pending = false;
         uncertain = status === 0 || status >= 500;
         const doc = new DOMParser().parseFromString(event.detail.xhr.responseText, 'text/html');
-        connection.textContent = doc.querySelector('[data-error-summary]')?.textContent || chessText('moveRejected');
+        connection.textContent = doc.querySelector('[data-error-summary]')?.textContent || chessText(event.detail.elt === form ? 'moveRejected' : 'requestRejected');
         if (status === 422) sound('illegal');
         if ([401, 403, 404, 410].includes(status)) expireAccess(panel.dataset.role === 'owner' && [401, 403].includes(status));
         if (!stopped) refresh();
@@ -353,9 +367,9 @@
       reconcile(false, true); schedule();
     });
     const interrupted = event => {
-      if (event.detail.elt !== form) return;
+      if (event.detail.elt !== form && !event.detail.elt.matches('[data-match-mutation]')) return;
       pending = false; uncertain = true;
-      connection.textContent = chessText('moveUncertain');
+      connection.textContent = chessText(event.detail.elt === form ? 'moveUncertain' : 'requestUncertain');
       reconcile(false, true); refresh(); schedule();
     };
     on(document, 'htmx:sendError', interrupted);

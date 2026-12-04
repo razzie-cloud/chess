@@ -129,3 +129,5 @@ dialog.promotion-dialog:not([open]){display:none}
 .promotion-choices button:is(:hover,:focus-visible){background:#e5c99d}
 .promotion-choices img{display:block;width:48px;height:48px;object-fit:contain}
 .promotion-dialog>button{width:100%;margin:0}
+.game-menu [data-undo]:disabled{color:var(--pico-muted-color);opacity:.5}
+.undo-controls .notice{padding-inline-start:.75rem}

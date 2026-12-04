@@ -281,5 +281,15 @@
   "variation follows final result": "A végeredmény után egy változat szerepel",
   "← Puzzles": "← Feladványok",
   "✓ Checkmate · line complete": "✓ Matt · változat megoldva",
-  "✓ Puzzle done · all required lines complete": "✓ Feladvány megoldva · minden kötelező változat befejezve"
+  "✓ Puzzle done · all required lines complete": "✓ Feladvány megoldva · minden kötelező változat befejezve",
+  "Undo": "Visszavonás",
+  "Approve undo": "Visszavonás jóváhagyása",
+  "Reject undo": "Visszavonás elutasítása",
+  "Undo requested. Waiting for your opponent to approve or reject it.": "Visszavonás kérve. Várakozás az ellenfél jóváhagyására vagy elutasítására.",
+  "Your opponent requests an undo. Approve or reject it to continue.": "Az ellenfeled visszavonást kér. A folytatáshoz hagyd jóvá vagy utasítsd el.",
+  "Your undo request was approved.": "A visszavonási kérésedet jóváhagyták.",
+  "Your undo request was rejected.": "A visszavonási kérésedet elutasították.",
+  "Sending request…": "Kérés küldése…",
+  "Request not accepted. Refreshing the position…": "A kérés nem lett elfogadva. Az állás frissítése…",
+  "The request may have arrived. Checking the saved position…": "A kérés megérkezhetett. A mentett állás ellenőrzése…"
 }
