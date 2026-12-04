@@ -836,3 +836,33 @@ Disposable services/containers were stopped after verification. Existing local
 configuration, credentials and platform volumes were unchanged. Live Gateway
 SSO, other browsers, model strength calibration and a production rollout were
 not tested. Nothing was committed, published or deployed.
+
+## chessimage GIF export — 4 December 2026
+
+GIF export now uses `razzie/chessimage` at the original RazChess revision
+`8c813dc69373e4ec696cc9379f8feb0a3144d03c`, with its 512×512 rendering,
+palette, coordinates, full-size pieces and one-second frames playing once.
+The adapted RazChess/Go streaming encoder consumes a synchronous frame callback,
+so rendering and output errors stop generation without a producer goroutine or
+retaining all rendered frames. The authorized snapshot, initial/all played
+positions, cancellation, two-render concurrency bound, 512-ply and 32 MiB
+limits, no-store response and downloaded artwork attribution remain covered.
+Dependency licenses and the runtime module inventory were refreshed.
+
+Validation:
+
+- `go build ./...`, `go vet ./...`, `go test ./...` and
+  `go test -race ./...` passed; both test runs passed 194 tests across 20 packages.
+  Full tests ran with local socket access after sandboxed `httptest` listeners
+  were denied. No database or browser fixture was configured for this change.
+- Decoded GIF pixels match chessimage rendering for capture, en passant,
+  standard/Chess960 castling, promotion, checkmate and an initially checked king.
+  Tests cover initial/all frames, original timing/play-once behavior, attribution,
+  cancellation, concurrency and output limits, and the 513-frame maximum export.
+- Encoder tests verify writing before requesting the next frame and stopping
+  further rendering on output or frame-generation errors.
+- A generated Fool's Mate export was decoded and its final frame visually
+  inspected. `go mod verify` and Git whitespace checks passed.
+
+Live browser downloading and database-backed authorization were not rerun.
+Nothing was committed, pushed, published or deployed.

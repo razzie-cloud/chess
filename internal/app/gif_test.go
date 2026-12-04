@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image/color"
 	"image/gif"
 	"testing"
 
 	"github.com/malbrecht/chess"
 	"github.com/razzie-cloud/chess/internal/game"
+	"github.com/razzie/chessimage"
 )
 
 func TestGIFPositionsIncludeCaptureCastleAndPromotion(t *testing.T) {
@@ -19,6 +21,9 @@ func TestGIFPositionsIncludeCaptureCastleAndPromotion(t *testing.T) {
 		{"capture", game.StartFEN, []string{"e2e4", "d7d5", "e4d5"}},
 		{"en passant", "7k/8/8/3pP3/8/8/8/7K w - d6 0 1", []string{"e5d6"}},
 		{"castle", "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", []string{"e1h1"}},
+		{"checkmate", game.StartFEN, []string{"f2f3", "e7e5", "g2g4", "d8h4"}},
+		{"initial check", "7k/8/8/8/8/8/8/K6r w - - 0 1", nil},
+		{"Chess960 castle", "r3k1r1/8/8/8/8/8/8/R3K1R1 w GAga - 0 1", []string{"e1a1"}},
 		{"promotion", "7k/P7/8/8/8/8/8/7K w - - 0 1", []string{"a7a8n"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -40,29 +45,45 @@ func TestGIFPositionsIncludeCaptureCastleAndPromotion(t *testing.T) {
 			if len(decoded.Image) != len(tc.moves)+1 || decoded.Config.Width != gifSize || decoded.Config.Height != gifSize {
 				t.Fatal("GIF omitted initial or played positions")
 			}
+			if decoded.LoopCount != -1 {
+				t.Fatal("legacy GIF should play once")
+			}
 			for i, frame := range decoded.Image {
+				if decoded.Delay[i] != 100 {
+					t.Fatalf("frame %d lost legacy one-second timing", i)
+				}
 				board := g.History[i]
-				for sq, piece := range board.Piece {
-					x, y := sq%8, 7-sq/8
-					// Inspect the sprite center against its embedded piece image at
-					// the corresponding background. This checks decoded piece placement.
-					background := uint8((x + y) % 2)
-					if i > 0 {
-						move := g.Moves[i-1].UCI
-						if chess.Sq(sq).String() == move[:2] || chess.Sq(sq).String() == move[2:4] {
-							background += 2
+				renderer, err := chessimage.NewRendererFromFEN(board.Fen())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i > 0 {
+					move := g.Moves[i-1].UCI
+					from, _ := chessimage.TileFromAN(move[:2])
+					to, _ := chessimage.TileFromAN(move[2:4])
+					renderer.SetLastMove(chessimage.LastMove{From: from, To: to})
+				}
+				if check, _ := board.IsCheckOrMate(); check {
+					for sq, piece := range board.Piece {
+						if piece == chess.Piece(board.SideToMove|chess.King) {
+							tile, _ := chessimage.TileFromAN(chess.Sq(sq).String())
+							renderer.SetCheckTile(tile)
 						}
 					}
-					if check, _ := board.IsCheckOrMate(); check && piece == chess.Piece(board.SideToMove|chess.King) {
-						background = 4
-					}
-					want := gifPalette[background]
-					if piece != chess.NoPiece {
-						want = gifSprites[piece][background].At(gifSquare/2, gifSquare/2)
-					}
-					got := frame.At(x*gifSquare+gifSquare/2, y*gifSquare+gifSquare/2)
-					if got != want {
-						t.Fatalf("frame %d square %s has wrong piece pixels", i, chess.Sq(sq))
+				}
+				reference, err := renderer.Render(chessimage.Options{BoardSize: 512, PieceRatio: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Compare every decoded pixel with the original library's rendering,
+				// including piece shapes, coordinates, move highlights and check tiles.
+				for y := range 512 {
+					for x := range 512 {
+						want := color.RGBAModel.Convert(gifPalette.Convert(reference.At(x, y)))
+						got := color.RGBAModel.Convert(frame.At(x, y))
+						if got != want {
+							t.Fatalf("frame %d pixel (%d,%d): got %v, want %v", i, x, y, got, want)
+						}
 					}
 				}
 			}

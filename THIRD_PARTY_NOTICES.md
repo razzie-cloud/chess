@@ -43,6 +43,17 @@ the artwork and adaptations, including its appearance in exported GIFs; preserve
 this attribution/license when redistributing those assets or adapted artwork.
 No endorsement by the artwork author is implied.
 
+GIF exports use the artwork embedded in
+`razzie/chessimage@8c813dc69373e4ec696cc9379f8feb0a3144d03c`, whose
+`assets/license.md` attributes the Commons Standard transparent PNG set under
+CC BY-SA 3.0. Exported GIFs retain artwork attribution and the license link.
+
+`internal/gifstream/encode.go` adapts the Go standard-library GIF encoder via
+`razzie/razchess/pkg/razchess/internal/gifwriter.go`. The Go Authors BSD notice
+is preserved in that file and `licenses/go-stdlib.txt`; the RazChess MIT notice
+is retained in `licenses/razchess.txt`. The adaptation uses a synchronous frame
+callback to stop generation on rendering, cancellation or output errors.
+
 ## Sound feedback
 
 `sounds/*.ogg` are new original synthesized tones, generated from sine waves

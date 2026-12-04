@@ -7,19 +7,16 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/gif"
-	"image/png"
-	"io/fs"
 	"net/http"
-	"sync"
 
 	"github.com/malbrecht/chess"
 	"github.com/razzie-cloud/chess/internal/game"
-	"github.com/razzie-cloud/chess/internal/web"
+	"github.com/razzie-cloud/chess/internal/gifstream"
+	"github.com/razzie/chessimage"
 )
 
 const (
-	gifSquare   = 32
+	gifSquare   = 64
 	gifSize     = 8 * gifSquare
 	maxGIFMoves = 512
 	maxGIFBytes = 32 << 20
@@ -29,82 +26,64 @@ var (
 	errGIFLimit = errors.New("GIF export supports at most 512 moves and 32 MiB. Export the complete game as PGN instead.")
 	errGIFBusy  = errors.New("GIF rendering is busy. Please try again shortly.")
 	gifSlots    = make(chan struct{}, 2)
-	gifOnce     sync.Once
-	gifSprites  map[chess.Piece][]*image.Paletted
-	gifLoadErr  error
-	gifPalette  = color.Palette{
-		color.RGBA{238, 238, 210, 255}, color.RGBA{118, 150, 86, 255},
-		color.RGBA{246, 246, 135, 255}, color.RGBA{186, 202, 68, 255},
-		color.RGBA{225, 101, 91, 255},
-	}
+	gifPalette  = legacyGIFPalette()
 )
 
-func loadGIFSprites() {
-	for i := range 64 {
-		v := uint8(i * 255 / 63)
-		gifPalette = append(gifPalette, color.RGBA{v, v, v, 255})
+// Match the original RazChess palette, including its antialiasing colors.
+func legacyGIFPalette() color.Palette {
+	pieces := []color.Color{color.White, color.Black, color.Gray{Y: 128}}
+	squares := []color.Color{
+		color.RGBA{240, 217, 181, 255}, color.RGBA{181, 136, 99, 255},
+		color.RGBA{247, 193, 99, 255}, color.RGBA{215, 149, 54, 255},
+		color.RGBA{255, 0, 0, 255},
 	}
-	gifSprites = make(map[chess.Piece][]*image.Paletted)
-	for name, piece := range map[string]chess.Piece{
-		"wP": chess.WP, "wN": chess.WN, "wB": chess.WB, "wR": chess.WR, "wQ": chess.WQ, "wK": chess.WK,
-		"bP": chess.BP, "bN": chess.BN, "bB": chess.BB, "bR": chess.BR, "bQ": chess.BQ, "bK": chess.BK,
-	} {
-		data, err := fs.ReadFile(web.Static(), "pieces/"+name+".png")
-		if err != nil {
-			gifLoadErr = err
-			return
-		}
-		pieceImage, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			gifLoadErr = err
-			return
-		}
-		for background := range 5 {
-			canvas := image.NewRGBA(image.Rect(0, 0, gifSquare, gifSquare))
-			draw.Draw(canvas, canvas.Bounds(), image.NewUniform(gifPalette[background]), image.Point{}, draw.Src)
-			// Precompose each embedded sprite on each board color once. Every frame
-			// can then copy palette indices without per-pixel color matching.
-			scaled := image.NewRGBA(canvas.Bounds())
-			bounds := pieceImage.Bounds()
-			for y := range gifSquare {
-				for x := range gifSquare {
-					scaled.Set(x, y, pieceImage.At(bounds.Min.X+x*bounds.Dx()/gifSquare, bounds.Min.Y+y*bounds.Dy()/gifSquare))
-				}
-			}
-			draw.Draw(canvas, canvas.Bounds(), scaled, image.Point{}, draw.Over)
-			tile := image.NewPaletted(canvas.Bounds(), gifPalette)
-			draw.Draw(tile, tile.Bounds(), canvas, image.Point{}, draw.Src)
-			gifSprites[piece] = append(gifSprites[piece], tile)
+	palette := append(color.Palette{}, pieces...)
+	palette = append(palette, squares...)
+	for _, piece := range pieces {
+		for _, square := range squares {
+			r1, g1, b1, _ := piece.RGBA()
+			r2, g2, b2, _ := square.RGBA()
+			palette = append(palette, color.RGBA{uint8((r1 + r2) / 2), uint8((g1 + g2) / 2), uint8((b1 + b2) / 2), 255})
 		}
 	}
+	return palette
 }
 
-func gifFrame(board *chess.Board, last string) *image.Paletted {
-	frame := image.NewPaletted(image.Rect(0, 0, gifSize, gifSize), gifPalette)
-	check, _ := board.IsCheckOrMate()
-	for sq, piece := range board.Piece {
-		x, y := sq%8, 7-sq/8
-		background := uint8((x + y) % 2)
-		coordinate := chess.Sq(sq).String()
-		if len(last) >= 4 && (coordinate == last[:2] || coordinate == last[2:4]) {
-			background += 2
+func gifFrame(board *chess.Board, last string) (*image.Paletted, error) {
+	renderer, err := chessimage.NewRendererFromFEN(board.Fen())
+	if err != nil {
+		return nil, err
+	}
+	if len(last) >= 4 {
+		from, err := chessimage.TileFromAN(last[:2])
+		if err != nil {
+			return nil, err
 		}
-		if check && piece == chess.Piece(board.SideToMove|chess.King) {
-			background = 4
+		to, err := chessimage.TileFromAN(last[2:4])
+		if err != nil {
+			return nil, err
 		}
-		for row := range gifSquare {
-			pixels := frame.Pix[(y*gifSquare+row)*frame.Stride+x*gifSquare:][:gifSquare]
-			if piece == chess.NoPiece {
-				for col := range pixels {
-					pixels[col] = background
+		renderer.SetLastMove(chessimage.LastMove{From: from, To: to})
+	}
+	if check, _ := board.IsCheckOrMate(); check {
+		for sq, piece := range board.Piece {
+			if piece == chess.Piece(board.SideToMove|chess.King) {
+				tile, err := chessimage.TileFromAN(chess.Sq(sq).String())
+				if err != nil {
+					return nil, err
 				}
-			} else {
-				tile := gifSprites[piece][background]
-				copy(pixels, tile.Pix[row*tile.Stride:][:gifSquare])
+				renderer.SetCheckTile(tile)
+				break
 			}
 		}
 	}
-	return frame
+	rendered, err := renderer.Render(chessimage.Options{PieceRatio: 1, BoardSize: gifSize})
+	if err != nil {
+		return nil, err
+	}
+	frame := image.NewPaletted(rendered.Bounds(), gifPalette)
+	draw.Draw(frame, frame.Bounds(), rendered, image.Point{}, draw.Over)
+	return frame, nil
 }
 
 type gifWriter struct {
@@ -122,9 +101,8 @@ func (w *gifWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-// RenderGIF consumes an already-authorized consistent snapshot. The 513-frame
-// bound retains at most 33.6 MiB of indexed frame pixels per render; two slots
-// bound aggregate frame memory, and output has a separate 32 MiB limit.
+// RenderGIF consumes an already-authorized consistent snapshot. Frames are
+// rendered and encoded one at a time; only the bounded output is retained.
 func RenderGIF(ctx context.Context, g *game.Game) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -138,15 +116,12 @@ func RenderGIF(ctx context.Context, g *game.Game) ([]byte, error) {
 	default:
 		return nil, errGIFBusy
 	}
-	gifOnce.Do(loadGIFSprites)
-	if gifLoadErr != nil {
-		return nil, gifLoadErr
-	}
-	animation := &gif.GIF{LoopCount: 0}
-	for i, board := range g.History {
+	writer := &gifWriter{ctx: ctx}
+	err := gifstream.Encode(writer, image.Pt(gifSize, gifSize), len(g.History), func(i int) (*image.Paletted, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		board := g.History[i]
 		if board == nil {
 			return nil, errGIFLimit
 		}
@@ -154,20 +129,13 @@ func RenderGIF(ctx context.Context, g *game.Game) ([]byte, error) {
 		if i > 0 {
 			last = g.Moves[i-1].UCI
 		}
-		animation.Image = append(animation.Image, gifFrame(board, last))
-		delay := 60
-		if i == len(g.History)-1 {
-			delay = 180
-		}
-		animation.Delay = append(animation.Delay, delay)
-		animation.Disposal = append(animation.Disposal, gif.DisposalNone)
-	}
-	writer := &gifWriter{ctx: ctx}
-	if err := gif.EncodeAll(writer, animation); err != nil {
+		return gifFrame(board, last)
+	})
+	if err != nil {
 		return nil, err
 	}
 	// Keep the embedded artwork's attribution with a downloaded derivative.
-	comment := []byte("Chess piece artwork by Cburnett, licensed CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/ . Source: https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces . GIF artwork is shared under the same license.")
+	comment := []byte("Cburnett chess artwork; CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/ . Source: https://commons.wikimedia.org/wiki/Category:PNG_chess_pieces/Standard_transparent . GIF artwork uses the same license.")
 	writer.buf.Truncate(writer.buf.Len() - 1)
 	if _, err := writer.Write(append(append([]byte{0x21, 0xfe, byte(len(comment))}, comment...), 0, 0x3b)); err != nil {
 		return nil, err

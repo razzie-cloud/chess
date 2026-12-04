@@ -141,9 +141,13 @@ routine state changes. HTMX panel navigation retains the shell; Back/Forward
 reloads fresh authorized state rather than a stored history snapshot.
 
 FEN/PGN/GIF endpoints live beneath their authorized match. GIFs use
-local raster artwork, include the initial and every played position, and carry
-the artwork attribution in a GIF comment. Database snapshots are released before
-rendering. Limits are explicit and never silently truncate a game:
+the pinned `razzie/chessimage` renderer and original RazChess palette, include
+the initial and every played position, and carry the artwork attribution in a
+GIF comment. Database snapshots are released before
+rendering. The adapted RazChess streaming encoder renders and encodes one
+frame at a time; only the bounded compressed output is retained. Exports use
+512×512 boards and one second per frame, playing once as in RazChess.
+Limits are explicit and never silently truncate a game:
 
 | Resource | Bound |
 | --- | --- |
@@ -156,7 +160,7 @@ rendering. Limits are explicit and never silently truncate a game:
 | Puzzle collection | Slots 0–255, never reassigned within an edition |
 | Puzzle proof | At most one two/three-reply fork globally, at most three complete lines |
 | Default preparation | Mate depth 5, 500,000 search nodes, 5 seconds, 2 MiB per proof |
-| GIF | 512 played plies plus initial frame, 256×256 pixels, 32 MiB output, two simultaneous renders |
+| GIF | 512 played plies plus initial frame, 512×512 pixels, 32 MiB output, two simultaneous renders |
 | Viewer activity | Heartbeat 15 seconds, count lease 45 seconds; no effect on retention |
 
 The script policy permits only local external scripts. chessboard.js requires
