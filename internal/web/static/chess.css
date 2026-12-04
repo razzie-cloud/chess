@@ -18,7 +18,7 @@
   --chess-nav-active-color: #202e50; --chess-nav-active-background: #fff1cb;
   --chess-header-background: #fff;
 }
-body{min-height:100vh}
+body{min-height:100svh;display:flex;flex-direction:column}
 .topbar,.app-nav,.container{width:100%;max-width:1200px;margin-inline:auto;padding-inline:2rem;min-width:0}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;border-bottom:1px solid var(--pico-muted-border-color);background:var(--chess-header-background)}
 .brand-group,.topbar-right{display:flex;align-items:center;gap:.7rem}
@@ -131,3 +131,5 @@ dialog.promotion-dialog:not([open]){display:none}
 .promotion-dialog>button{width:100%;margin:0}
 .game-menu [data-undo]:disabled{color:var(--pico-muted-color);opacity:.5}
 .undo-controls .notice{padding-inline-start:.75rem}
+
+body > #main { flex: 1; }
