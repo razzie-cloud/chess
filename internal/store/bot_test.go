@@ -12,7 +12,7 @@ import (
 func TestBotTurnsPersistAndCallbacksAreIdempotent(t *testing.T) {
 	s := isolatedStore(t, 2)
 	owner := uuid.NewString()
-	for _, engine := range []string{"stockfish", "patricia"} {
+	for _, engine := range []string{"stockfish", "patricia", "maia"} {
 		for _, color := range []string{"w", "b"} {
 			created, err := s.Create(t.Context(), owner, uuid.NewString(), Setup{Opponent: "bot", BotLevel: 3, BotEngine: engine, Color: color, Mode: "standard"})
 			if err != nil || created.PlayingToken != "" {
@@ -150,5 +150,22 @@ func TestBotEngineValidationAndCreationReceipts(t *testing.T) {
 	setup.BotEngine = "patricia"
 	if _, err := s.Create(t.Context(), owner, request, setup); !errors.Is(err, ErrPayload) {
 		t.Fatalf("engine not bound to receipt: %v", err)
+	}
+}
+
+func TestMaiaRejectsChess960BeforeCreatingMatch(t *testing.T) {
+	s := isolatedStore(t, 2)
+	owner := uuid.NewString()
+	for _, setup := range []Setup{
+		{Opponent: "bot", BotEngine: "maia", BotLevel: 1, Color: "w", Mode: "chess960", Chess960Index: "0"},
+		{Opponent: "bot", BotEngine: "maia", BotLevel: 1, Color: "w", Mode: "custom", FEN: "4k3/8/8/8/8/8/8/RK5R w HA - 0 1"},
+	} {
+		if _, err := s.Create(t.Context(), owner, uuid.NewString(), setup); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted incompatible Maia game: %v", err)
+		}
+	}
+	var count int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM matches WHERE creator_id=$1`, owner).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("rejected game persisted: %d %v", count, err)
 	}
 }

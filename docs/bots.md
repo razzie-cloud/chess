@@ -1,22 +1,27 @@
 # Chess bot server and engine integration
 
 The private chess bot worker is a separate executable and container built from
-this repository. See the [worker verification record](verification.md#stockfish-and-patricia-bot-engines--1-december-2026).
+this repository. See the [worker verification record](verification.md#maia-3-http-bot--4-december-2026).
 
 ## Execution and resource budget
 
 The private worker exposes one application endpoint, `POST /jobs`, and ordinary
 GET/HEAD `/healthz` and `/readyz` probes. It needs no database, volume, Redis,
-public hostname or browser credentials. One FIFO consumer runs one engine
-process at a time. Every search uses `Threads=1`, `Hash=32` MiB, no pondering
-and a bounded search time. A fresh process per turn isolates engine state and
-crashes; it is killed and reaped before another starts. Startup performs a real
+public hostname or browser credentials. One FIFO consumer runs one bot job at a time. Stockfish and Patricia run as
+fresh UCI processes; Maia 3 runs as a separate persistent HTTP process bound to
+`127.0.0.1:8081` inside the same container. Every UCI search uses `Threads=1`, `Hash=32` MiB, no pondering
+and a bounded search time. A fresh UCI process per turn isolates engine state and
+crashes; it is killed and reaped before another starts. Maia loads its model once
+and computes only when the queue sends a prediction. Its unexpected exit stops
+the worker, allowing the container restart policy and durable Chess jobs to recover. Startup performs a real
 search with each engine before accepting work. Each subsequent search has a
-five-second hard deadline, including initialization. Failed searches are retried by Chess.
+five-second request deadline, including UCI initialization. Maia startup gets
+30 seconds to load before its startup prediction; inference is not interruptible
+inside Maia, but its API admits only one prediction, even after a client timeout. Failed searches are retried by Chess.
 
 The local container has a hard **1.25 CPU / 512 MiB** limit and a 32-process/thread
 limit. Go uses one processor and a 64 MiB soft memory target; engine process
-memory is additional and stays under the container's shared hard limit. The
+memory is additional (Maia has one Go processor and a 128 MiB soft memory target) and stays under the container's shared hard limit. The
 32 MiB hash leaves room for NNUE networks, board history and the HTTP server.
 No pondering or analysis runs between jobs. CPU consumption during ordinary
 searches should be near one core. Extra allowance covers startup/HTTP overhead.
@@ -60,7 +65,7 @@ apply the same reviewed `tools/patricia-stateless.patch`:
 
 Hardest uses Patricia's full-strength mode, which bypasses weakened play.
 Human playtesting remains necessary to assess beginner suitability. Both engines
-are local subprocesses; one shared consumer runs at most one engine at a time.
+are local UCI subprocesses; the same consumer also serializes Maia HTTP jobs.
 
 ## Private HTTP contract
 
@@ -85,7 +90,7 @@ Authorization: Bearer <shared bot credential>
 }
 ```
 
-`engine` selects `stockfish` or `patricia`; an omitted/empty engine defaults to
+`engine` selects `stockfish`, `patricia` or `maia`; an omitted/empty engine defaults to
 Stockfish for older clients. `level` is the relative preset 1–5 in the table,
 not a raw engine skill value. Unknown engines or levels return 422 before
 queue admission. Deduplication includes engine selection; an omitted engine
@@ -166,9 +171,9 @@ forfeit the match. Back up the new job table with the ordinary Chess database.
 ## New-match experience
 
 Normal, Fischer random and custom setup all offer **Guest with a private link**,
-**Chess bot - Stockfish** or **Chess bot - Patricia**, with a five-step difficulty
+**Chess bot - Stockfish**, **Chess bot - Patricia** or **Chess bot - Maia 3**, with a five-step difficulty
 slider from Easiest to Hardest, defaulting to **3 · Medium**, and a label showing
-the current level. Choosing a bot removes the guest-name requirement, preserves the inactive guest draft, and uses
+the current level. Maia is disabled for Fischer random games. Choosing a bot removes the guest-name requirement, preserves the inactive guest draft, and uses
 the selected bot name in Sessions, Archive and match titles. Your White/Black
 choice still controls orientation and seat; imported games retain their side to
 move. If the bot plays first, creating the match immediately queues its move.
@@ -201,6 +206,8 @@ worker require rebuilding its image; Chess continues using its existing Air setu
 
 Outside Compose, build `go build -o chess-bot-server ./cmd/chess-bot-server`,
 install Stockfish and build Patricia with `bash tools/build-patricia.sh /tmp/patricia`.
+Build the pinned Maia executable and download its 5M model too, then set
+`MAIA_PATH` and `MAIA_MODEL` to their local paths (see below).
 Set `STOCKFISH_PATH` and `PATRICIA_PATH` when different from the defaults
 `/usr/games/stockfish` and `/usr/games/patricia`. Worker configuration is `SERVICE_PORT`, `BOT_TOKEN` or
 `BOT_TOKEN_FILE`, `BOT_WEBHOOK_URL`, and optional `BOT_QUEUE_SIZE`.
@@ -231,6 +238,59 @@ image includes those notices and the matching Chess dependency licenses. If
 distributing the built image, provide corresponding Stockfish source under its
 GPL terms; Debian's matching source package identifies the engine source.
 
+## Maia 3 HTTP engine
+
+The worker builds the independent AGPL-3.0 `razzie/maia3-go` executable at
+`ceee5232c11f2e7058aae315fb9c50e5ad21ad00`. There is no Maia Go import in
+Chess or the worker. Only the public JSON `/predict` interface crosses the
+process boundary. The service is loopback-only, receives no bot credential,
+and has no published port or proxy route. No additional Compose/Swarm service
+or volume is needed.
+
+The image build downloads the official 5M checkpoint at Hugging Face revision
+`b6559de2398d7140b985f28fd2c19fb5e47ddabe`, verified by upstream's pinned SHA-256
+`ba14208b2992d85502f5fb501934abf6aaaeb355e9f3fdf90e326911f562524f`.
+The model is included at `/usr/share/maia3/maia3-5m.pt`; startup is offline.
+The model card points to CSSLab/maia3 for code/weights licensing; its CC BY 4.0
+statement concerns the paper. Do not describe the weights as CC BY on that basis.
+
+Maia accepts the current FEN and up to seven previous FENs in chronological
+order. The worker samples the returned policy probabilities and checks every
+candidate with Chess's legal-move rules. Standard castling is converted back to
+Chess's canonical king-to-rook UCI. Maia supports standard chess and ordinary
+custom positions; Fischer random is disabled in setup and rejected by both
+creation validation and worker admission, including imported Chess960 positions.
+
+| Level | Label | Maia `elo_self` and `elo_opponent` |
+| --- | --- | --- |
+| 1 | Easiest | 600 |
+| 2 | Easy | 1000 |
+| 3 | Medium | 1400 |
+| 4 | Hard | 1800 |
+| 5 | Hardest | 2200 |
+
+Both inputs use the selected preset; no human rating is inferred or stored.
+These are conditioning values, not measured bot strengths. Maia uses policy
+inference rather than timed tree search, so UCI search budgets do not apply.
+
+For native worker development, `MAIA_PATH` defaults to `/usr/local/bin/maia3`
+and `MAIA_MODEL` to `/usr/share/maia3/maia3-5m.pt`. The worker starts and supervises
+that executable itself. `SERVICE_PORT=8081` is reserved for its private API.
+For real HTTP and browser integration tests, run `maia3 serve` on a disposable
+loopback port and set `MAIA_TEST_URL=http://127.0.0.1:<port>/predict`.
+
+The UI footer links to the exact public Maia source revision. The bot image
+retains AGPL and dependency notices plus a source archive with vendored Go
+dependencies under `/usr/share/licenses/maia3/`. Preserve those notices/source
+when redistributing, and update the footer and build pin together if Maia changes.
+This keeps first-party MIT code and the independent AGPL component separately
+identified; it is not a claim that process isolation guarantees a legal outcome.
+
+Migration 00007 adds `maia` to the stored engine constraints without changing
+existing opponents. Release the updated bot and Chess images together before
+enabling Maia games; older workers reject their jobs. Rollback of the migration
+refuses while Maia matches or jobs exist rather than changing opponents.
+
 ## Upgrade from the Stockfish-only worker
 
 Publish the app and `chess-bot` companion image under the same new release tag.
@@ -240,7 +300,7 @@ mean Stockfish. Old creation receipts using Beginner/Expert names remain valid.
 
 Stop all old Chess HTTP processes/dispatchers before enabling the new UI;
 old dispatchers do not transmit the persisted engine selection. Deploy the new
-worker and app together, then verify both engines before resuming play. The
+worker and app together, then verify all engines before resuming play. The
 service/image/executable are now `chess-bot`, `ghcr.io/razzie-cloud/chess-bot` and `chess-bot-server`.
 Swarm deployment does not prune the obsolete `<stack>_stockfish` service; remove
 it explicitly after rollout. Local Compose may likewise retain the old service

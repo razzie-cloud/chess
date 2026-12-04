@@ -793,3 +793,46 @@ Human strength calibration and a live rollout were not performed; the relative
 labels and patched Patricia settings make no Elo promises. Stop old Chess
 processes/dispatchers during upgrade and remove the obsolete Stockfish service
 after the new worker is verified; do not prune unrelated services or volumes.
+
+
+## Maia 3 HTTP bot — 4 December 2026
+
+The bot image now builds `razzie/maia3-go` at
+`ceee5232c11f2e7058aae315fb9c50e5ad21ad00` as an independent AGPL HTTP process.
+The worker supervises it on container loopback and routes Maia jobs through the
+existing shared FIFO/callback flow. The pinned 5M checkpoint is bundled during
+build; no runtime download, new volume or platform service is required. The
+first-party modules do not import Maia. Notices and a matching vendored source
+archive are included, and the UI links to the exact public source revision.
+See [Maia integration and release requirements](bots.md#maia-3-http-engine).
+
+Validation used disposable loopback PostgreSQL 17, the actual image-built Maia
+binary/5M model, and Brave/Chromium with production CSP:
+
+- `go build ./...` and `go vet ./...` passed. The full ordinary suite passed
+  248 tests in 19 packages before enabling the real Maia fixture. The full
+  `go test -race ./...` passed 250 tests in 19 packages with `MAIA_TEST_URL`,
+  PostgreSQL and browser coverage enabled. Focused Maia/bot tests also passed.
+- Coverage includes persisted engine/jobs, existing Stockfish migration defaults,
+  both updated engine constraints, ordinary/custom Maia play through dispatch and
+  callbacks, Chess960 rejection, recent FEN history, rating inputs, standard
+  castling conversion, malformed/illegal distributions, HTTP cancellation and
+  errors, shared queue capacity and FIFO across all three engines.
+- Browser checks cover setup in both themes at 320/390/768/1440 pixels, source
+  links, Maia availability/explanation, retained engine/difficulty choices and
+  actual Maia moves for both owner colors. Four `setup-maia-*` screenshots were
+  retained; light desktop and dark mobile captures were visually inspected.
+- `Dockerfile.bot` built on the verified local non-Swarm daemon. Image startup
+  searched all three engines with networking disabled, UID10001, read-only
+  filesystem, 1.25 CPU / 512 MiB / 32 tasks.
+- A temporary image acceptance harness, under those same limits with networking
+  disabled, received four authenticated callbacks in FIFO order (Stockfish,
+  Patricia, Maia Easiest and Maia Hardest), verified the loopback-only Maia
+  listener and included GPL/AGPL/source files, killed Maia to verify nonzero
+  worker exit, and verified clean worker shutdown after SIGTERM.
+- Go formatting, Git whitespace and `bash -n tools/check-bot-image.sh` passed.
+
+Disposable services/containers were stopped after verification. Existing local
+configuration, credentials and platform volumes were unchanged. Live Gateway
+SSO, other browsers, model strength calibration and a production rollout were
+not tested. Nothing was committed, published or deployed.

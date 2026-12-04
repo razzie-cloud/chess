@@ -71,6 +71,7 @@ func TestSetupFormBotChoices(t *testing.T) {
 	}{
 		{"bot:stockfish", "patricia", "1", "bot", "stockfish", 1},
 		{"bot:patricia", "stockfish", "5", "bot", "patricia", 5},
+		{"bot:maia", "stockfish", "2", "bot", "maia", 2},
 		{"bot", "patricia", "3", "bot", "patricia", 3},
 		{"guest", "patricia", "5", "guest", "", 0},
 		{"bot:patricia", "", "bad", "bot", "patricia", -1},
@@ -89,7 +90,7 @@ func TestSetupFormBotChoices(t *testing.T) {
 func TestBotSetupLocalizedValidation(t *testing.T) {
 	f := newHTTPFixture(t, nil)
 	enableBot(t, f, nil)
-	for _, engine := range []string{"stockfish", "patricia"} {
+	for _, engine := range []string{"stockfish", "patricia", "maia"} {
 		r := formRequest("POST", f.cfg.Origin+"/create/validate", f.cfg.Origin, url.Values{
 			"opponent": {"bot:" + engine}, "bot_level": {"4"}, "source": {"fen"}, "fen": {"bad FEN"},
 		})
@@ -119,11 +120,14 @@ func TestBotCallbackAuthentication(t *testing.T) {
 }
 
 func TestBotEndToEndWithEngines(t *testing.T) {
-	for _, engineName := range []string{"stockfish", "patricia"} {
+	for _, engineName := range []string{"stockfish", "patricia", "maia"} {
 		t.Run(engineName, func(t *testing.T) {
 			binary := os.Getenv(strings.ToUpper(engineName) + "_TEST_PATH")
+			if engineName == "maia" {
+				binary = os.Getenv("MAIA_TEST_URL")
+			}
 			if binary == "" {
-				t.Skip("set STOCKFISH_TEST_PATH for real engine flow")
+				t.Skip("set engine _TEST_PATH or MAIA_TEST_URL for real engine flow")
 			}
 			storage := httpStore(t)
 			owner := uuid.NewString()

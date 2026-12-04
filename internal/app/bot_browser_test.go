@@ -25,8 +25,11 @@ func TestBotSetupBrowser(t *testing.T) {
 await wait(()=>document.querySelector('#setup-opponent'));
 const name=el('#setup input[name=name]');name.value='Guest draft';
 const opponent=el('#setup-opponent');
-assert(opponent.options.length===3,'opponent choices');
+assert(opponent.options.length===4,'opponent choices');
 assert(opponent.options[1].text==='Chess bot - Stockfish'&&opponent.options[2].text==='Chess bot - Patricia','engine names');
+assert(opponent.options[3].text==='Chess bot - Maia 3','Maia option');
+assert(opponent.options[3].disabled === (el('#mode').value==='chess960'),'Maia variant availability');
+assert(document.querySelector('footer a[href^="https://github.com/razzie/maia3-go/tree/"]'),'Maia source link');
 assert(!document.querySelector('[name=bot_engine]'),'separate engine selector');
 opponent.value='bot:stockfish';opponent.dispatchEvent(new Event('change',{bubbles:true}));
 assert(!name.required,'bot still needs guest name');
@@ -57,6 +60,9 @@ assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
 
 				if path == "/matches/new" && (width == 390 || width == 1440) {
 					screenshot(t, b, fmt.Sprintf("setup-bot-%s-%d", theme, width))
+					b.Run(`el('#setup-opponent').value='bot:maia';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));`)
+					screenshot(t, b, fmt.Sprintf("setup-maia-%s-%d", theme, width))
+					b.Run(`el('#setup-opponent').value='bot:patricia';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));`)
 				}
 				b.Run(`el('#setup').dispatchEvent(new Event('submit'));`)
 			}
@@ -71,8 +77,8 @@ assert(cspErrors.length===0,JSON.stringify(cspErrors));`)
 }
 
 func TestBotPlayBrowser(t *testing.T) {
-	binaries := map[string]string{"stockfish": os.Getenv("STOCKFISH_TEST_PATH"), "patricia": os.Getenv("PATRICIA_TEST_PATH")}
-	if binaries["stockfish"] == "" && binaries["patricia"] == "" {
+	binaries := map[string]string{"stockfish": os.Getenv("STOCKFISH_TEST_PATH"), "patricia": os.Getenv("PATRICIA_TEST_PATH"), "maia": os.Getenv("MAIA_TEST_URL")}
+	if binaries["stockfish"] == "" && binaries["patricia"] == "" && binaries["maia"] == "" {
 		t.Skip("set engine _TEST_PATH variables for real bot browser play")
 	}
 	storage := httpStore(t)
@@ -95,7 +101,7 @@ func TestBotPlayBrowser(t *testing.T) {
 	}()
 	defer func() { cancel(); <-done; <-dispatched }()
 	b := browserFixture(t, f)
-	for _, engineName := range []string{"stockfish", "patricia"} {
+	for _, engineName := range []string{"stockfish", "patricia", "maia"} {
 		if binaries[engineName] == "" {
 			t.Logf("set %s_TEST_PATH to include this engine in browser acceptance", strings.ToUpper(engineName))
 			continue
@@ -108,6 +114,9 @@ func TestBotPlayBrowser(t *testing.T) {
 			{"/matches/new?mode=chess960", "b", 3},
 			{"/create", "w", 5},
 		} {
+			if engineName == "maia" && strings.Contains(variant.path, "chess960") {
+				continue
+			}
 			t.Logf("engine=%s path=%s level=%d", engineName, variant.path, variant.level)
 			b.Navigate(f.cfg.Origin + variant.path)
 			b.Run(fmt.Sprintf(`el('#setup-opponent').value='bot:%s';el('#setup-opponent').dispatchEvent(new Event('change',{bubbles:true}));el('[name=bot_level]').value='%d';el('[name=color][value=%s]').click();el('#setup').requestSubmit();`, engineName, variant.level, variant.color))

@@ -431,6 +431,9 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		g, e = game.New(p.Setup.FEN, false)
 	}
+	if e == nil && p.Setup.Opponent == "bot" && p.Setup.BotEngine == "maia" && g.Chess960 {
+		e = &game.InputError{Format: "Maia supports standard chess only."}
+	}
 	status := 200
 	if e != nil {
 		p.Error = validationText(p.Language, e)

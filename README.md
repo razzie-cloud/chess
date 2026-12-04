@@ -82,6 +82,8 @@ Artwork/dependency notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.m
 ## Chess bot opponents
 
 All three new-game forms support guests or a choice of Stockfish and Patricia.
+Maia 3 is also available for standard chess and ordinary custom positions; it
+runs as an independent AGPL HTTP process inside the bot container.
 Each engine offers Easiest, Easy, Medium, Hard and Hardest; strength is relative
 to the selected engine.
 The optional private worker uses one thread with a bounded queue; Chess persists

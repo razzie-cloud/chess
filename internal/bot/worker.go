@@ -22,7 +22,7 @@ type job struct {
 type Worker struct {
 	ingress        chan struct{}
 	Token, Webhook string
-	binaries       map[string]string
+	targets        map[string]string
 	queue          chan job
 	mu             sync.Mutex
 	jobs           map[string][32]byte
@@ -31,12 +31,12 @@ type Worker struct {
 }
 
 // Capacity includes the running search and all queued/delivering jobs.
-func NewWorker(token, webhook string, binaries map[string]string, capacity int) *Worker {
-	paths := make(map[string]string, len(binaries))
-	for engine, binary := range binaries {
-		paths[engine] = binary
+func NewWorker(token, webhook string, targets map[string]string, capacity int) *Worker {
+	paths := make(map[string]string, len(targets))
+	for engine, target := range targets {
+		paths[engine] = target
 	}
-	return &Worker{ingress: make(chan struct{}, 1), Token: token, Webhook: webhook, binaries: paths, queue: make(chan job, capacity), jobs: make(map[string][32]byte), client: Client(), search: Search}
+	return &Worker{ingress: make(chan struct{}, 1), Token: token, Webhook: webhook, targets: paths, queue: make(chan job, capacity), jobs: make(map[string][32]byte), client: Client(), search: Search}
 }
 
 func (s *Worker) Handler() http.Handler {
@@ -67,7 +67,7 @@ func (s *Worker) enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Engine = EngineID(request.Engine)
-	if _, err := uuid.Parse(request.ID); err != nil || EngineName(request.Engine) == "" || s.binaries[request.Engine] == "" || request.Level < 1 || request.Level > len(Difficulties) || request.Webhook != s.Webhook || len(request.PGN) > game.MaxPGNBytes {
+	if _, err := uuid.Parse(request.ID); err != nil || EngineName(request.Engine) == "" || s.targets[request.Engine] == "" || request.Level < 1 || request.Level > len(Difficulties) || request.Webhook != s.Webhook || len(request.PGN) > game.MaxPGNBytes {
 		http.Error(w, "Invalid job", 422)
 		return
 	}
@@ -92,7 +92,7 @@ func (s *Worker) enqueue(w http.ResponseWriter, r *http.Request) {
 	s.jobs[request.ID] = digest
 	s.mu.Unlock()
 	g, err := game.ImportPGN(request.PGN)
-	if err != nil || g.Result != "*" {
+	if err != nil || g.Result != "*" || (request.Engine == "maia" && g.Chess960) {
 		s.remove(request.ID)
 		http.Error(w, "PGN must describe an unfinished legal game", 422)
 		return
@@ -110,7 +110,7 @@ func (s *Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-s.queue:
-			uci, err := s.search(ctx, s.binaries[j.Engine], j.Engine, j.game, j.Level)
+			uci, err := s.search(ctx, s.targets[j.Engine], j.Engine, j.game, j.Level)
 			if err == nil {
 				payload, _ := json.Marshal(Result{j.ID, uci})
 				for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {

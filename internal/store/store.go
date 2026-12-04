@@ -210,6 +210,9 @@ func (s *Store) Create(ctx context.Context, owner, request string, setup Setup) 
 	if g.Chess960 {
 		setup.Mode = "chess960"
 	}
+	if setup.Opponent == "bot" && setup.BotEngine == "maia" && g.Chess960 {
+		return out, fmt.Errorf("%w %w", ErrInvalid, &game.InputError{Format: "Maia supports standard chess only."})
+	}
 	status := "pending"
 	if setup.Opponent == "bot" {
 		status = "active"

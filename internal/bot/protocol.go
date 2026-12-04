@@ -30,20 +30,21 @@ type Difficulty struct {
 	Name           string
 	StockfishSkill int
 	PatriciaSkill  int
+	MaiaElo        int
 	Millis         int
 }
 
 var Difficulties = []Difficulty{
-	{1, "Easiest", 0, 1, 100},
-	{2, "Easy", 3, 2, 200},
-	{3, "Medium", 7, 4, 350},
-	{4, "Hard", 12, 8, 600},
-	{5, "Hardest", 20, 21, 1000},
+	{1, "Easiest", 0, 1, 600, 100},
+	{2, "Easy", 3, 2, 1000, 200},
+	{3, "Medium", 7, 4, 1400, 350},
+	{4, "Hard", 12, 8, 1800, 600},
+	{5, "Hardest", 20, 21, 2200, 1000},
 }
 
 type Engine struct{ ID, Name string }
 
-var Engines = []Engine{{"stockfish", "Stockfish"}, {"patricia", "Patricia"}}
+var Engines = []Engine{{"stockfish", "Stockfish"}, {"patricia", "Patricia"}, {"maia", "Maia 3"}}
 
 // Missing engine selections from existing clients continue to mean Stockfish.
 func EngineID(id string) string {

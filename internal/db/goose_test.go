@@ -79,6 +79,14 @@ func TestBotEngineMigrationPreservesStockfishMatchesAndJobs(t *testing.T) {
 	if err = database.QueryRow(`SELECT m.bot_engine,j.engine,m.bot_level FROM matches m JOIN match_bot_jobs j ON j.match_id=m.id WHERE m.id=$1`, id).Scan(&matchEngine, &jobEngine, &level); err != nil || matchEngine != "stockfish" || jobEngine != "stockfish" || level != 1 {
 		t.Fatalf("migration changed engine or skill: %s %s %d %v", matchEngine, jobEngine, level, err)
 	}
+	// Both constraints must accept Maia after preserving the existing records.
+	if _, err = database.Exec(`UPDATE matches SET bot_engine='maia' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = database.Exec(`UPDATE match_bot_jobs SET engine='maia' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+
 }
 
 func TestConcurrentMigrationsAndRestart(t *testing.T) {

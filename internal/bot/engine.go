@@ -13,15 +13,18 @@ import (
 	"github.com/razzie-cloud/chess/internal/game"
 )
 
-// A fresh process bounds crashes, hung engines and per-game state to one job.
-// The worker calls this serially and always reaps the child before starting another.
-func Search(ctx context.Context, binary, engine string, g *game.Game, level int) (string, error) {
+// UCI engines use a fresh, reaped process per job; Maia uses its persistent HTTP service.
+// The worker calls this serially with one bounded request per job.
+func Search(ctx context.Context, target, engine string, g *game.Game, level int) (string, error) {
 	if EngineName(engine) == "" || level < 1 || level > len(Difficulties) || g.Result != "*" {
 		return "", errors.New("invalid search")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary)
+	if engine == "maia" {
+		return predictMaia(ctx, target, g, level)
+	}
+	cmd := exec.CommandContext(ctx, target)
 	cmd.WaitDelay = time.Second
 	in, err := cmd.StdinPipe()
 	if err != nil {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Startup searches both engines within the production resource limits.
+# Startup searches all three engines within the production resource limits.
 set -euo pipefail
 task_context="${CHESS_TEST_DOCKER_CONTEXT:-default}"
 task_image="${1:-razcloud-chess-bot:validation}"
@@ -22,4 +22,4 @@ if [[ "$task_ready" != true ]]; then
   exit 1
 fi
 [[ "$(task_docker inspect -f '{{.Config.User}}' "$task_name")" == '10001:10001' ]]
-printf 'Both engines passed image startup searches (UID10001, 1.25 CPU / 512 MiB, no network).\n'
+printf 'All three engines passed image startup searches (UID10001, 1.25 CPU / 512 MiB, no network).\n'

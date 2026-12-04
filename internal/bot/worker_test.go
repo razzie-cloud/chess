@@ -117,7 +117,7 @@ func TestWorkerCapacityDeduplicationValidationAndDelivery(t *testing.T) {
 }
 
 func TestWorkerSharesCapacityAndFIFOAcrossEngines(t *testing.T) {
-	results := make(chan Result, 2)
+	results := make(chan Result, 3)
 	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var result Result
 		if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
@@ -127,10 +127,10 @@ func TestWorkerSharesCapacityAndFIFOAcrossEngines(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	defer webhook.Close()
-	w := NewWorker(testToken, webhook.URL, map[string]string{"stockfish": "sf", "patricia": "pa"}, 2)
-	started, release := make(chan string, 2), make(chan struct{})
+	w := NewWorker(testToken, webhook.URL, map[string]string{"stockfish": "sf", "patricia": "pa", "maia": "http://127.0.0.1:8081/predict"}, 3)
+	started, release := make(chan string, 3), make(chan struct{})
 	w.search = func(ctx context.Context, binary, engine string, _ *game.Game, _ int) (string, error) {
-		if binary != map[string]string{"stockfish": "sf", "patricia": "pa"}[engine] {
+		if binary != map[string]string{"stockfish": "sf", "patricia": "pa", "maia": "http://127.0.0.1:8081/predict"}[engine] {
 			t.Errorf("wrong binary %q for %s", binary, engine)
 		}
 		started <- engine
@@ -163,8 +163,13 @@ func TestWorkerSharesCapacityAndFIFOAcrossEngines(t *testing.T) {
 		t.Fatal(got)
 	}
 	third := second
-	third.ID = uuid.NewString()
-	if got := enqueue(t, w.Handler(), third, testToken).Code; got != 429 {
+	third.ID, third.Engine = uuid.NewString(), "maia"
+	if got := enqueue(t, w.Handler(), third, testToken).Code; got != 202 {
+		t.Fatal(got)
+	}
+	fourth := third
+	fourth.ID = uuid.NewString()
+	if got := enqueue(t, w.Handler(), fourth, testToken).Code; got != 429 {
 		t.Fatalf("capacity is not shared: %d", got)
 	}
 	select {
@@ -181,7 +186,15 @@ func TestWorkerSharesCapacityAndFIFOAcrossEngines(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("second engine did not start")
 	}
-	for _, id := range []string{first.ID, second.ID} {
+	select {
+	case got := <-started:
+		if got != "maia" {
+			t.Fatal(got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Maia did not start")
+	}
+	for _, id := range []string{first.ID, second.ID, third.ID} {
 		select {
 		case result := <-results:
 			if result.ID != id {
