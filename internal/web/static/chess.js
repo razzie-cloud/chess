@@ -34,6 +34,7 @@
     if (opponent) {
       const selectOpponent = () => {
         const bot = opponent.value.startsWith('bot:');
+        document.querySelector('[data-maia-source]').hidden = opponent.value !== 'bot:maia';
         document.querySelectorAll('[data-guest-fields]').forEach(panel => { panel.hidden = bot; });
         document.querySelectorAll('[data-bot-fields]').forEach(panel => { panel.hidden = !bot; });
         const name = document.querySelector('#setup input[name=name]');

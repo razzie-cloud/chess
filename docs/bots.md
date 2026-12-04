@@ -279,10 +279,10 @@ that executable itself. `SERVICE_PORT=8081` is reserved for its private API.
 For real HTTP and browser integration tests, run `maia3 serve` on a disposable
 loopback port and set `MAIA_TEST_URL=http://127.0.0.1:<port>/predict`.
 
-The UI footer links to the exact public Maia source revision. The bot image
+Selecting Maia in game setup reveals a link to its exact public source revision. The bot image
 retains AGPL and dependency notices plus a source archive with vendored Go
 dependencies under `/usr/share/licenses/maia3/`. Preserve those notices/source
-when redistributing, and update the footer and build pin together if Maia changes.
+when redistributing, and update the source link and build pin together if Maia changes.
 This keeps first-party MIT code and the independent AGPL component separately
 identified; it is not a claim that process isolation guarantees a legal outcome.
 

@@ -29,10 +29,17 @@ assert(opponent.options.length===4,'opponent choices');
 assert(opponent.options[1].text==='Chess bot - Stockfish'&&opponent.options[2].text==='Chess bot - Patricia','engine names');
 assert(opponent.options[3].text==='Chess bot - Maia 3','Maia option');
 assert(opponent.options[3].disabled === (el('#mode').value==='chess960'),'Maia variant availability');
-assert(document.querySelector('footer a[href^="https://github.com/razzie/maia3-go/tree/"]'),'Maia source link');
+assert(!document.querySelector('footer a'),'footer source link');
+const maiaSource=el('[data-maia-source]');
+assert(!visible(maiaSource),'Maia source visible for guest');
+if (!opponent.options[3].disabled) {
+  opponent.value='bot:maia';opponent.dispatchEvent(new Event('change',{bubbles:true}));
+  assert(visible(maiaSource)&&maiaSource.querySelector('a[href^="https://github.com/razzie/maia3-go/tree/"]'),'Maia source missing');
+}
 assert(!document.querySelector('[name=bot_engine]'),'separate engine selector');
 opponent.value='bot:stockfish';opponent.dispatchEvent(new Event('change',{bubbles:true}));
 assert(!name.required,'bot still needs guest name');
+assert(!visible(maiaSource),'Maia source visible for Stockfish');
 const level=el('[name=bot_level]');
 assert(!level.disabled&&visible(level)&&level.type==='range'&&level.min==='1'&&level.max==='5'&&level.step==='1','difficulty slider');
 assert(level.value==='3'&&el('#setup-bot-difficulty').value==='3 · Medium','default difficulty');
@@ -44,6 +51,7 @@ for(const [index,label] of ['Easiest','Easy','Medium','Hard','Hardest'].entries(
 level.value='4';level.dispatchEvent(new Event('input',{bubbles:true}));
 opponent.value='bot:patricia';opponent.dispatchEvent(new Event('change',{bubbles:true}));
 assert(!visible(name),'guest field visible for bot');
+assert(!visible(maiaSource),'Maia source visible for Patricia');
 assert(!new FormData(el('#setup')).has('uci'),'setup submitted a move');
 assert(new FormData(el('#setup')).get('bot_level')==='4'&&new FormData(el('#setup')).get('opponent')==='bot:patricia','bot choices not submitted');
 assert(document.documentElement.scrollWidth<=innerWidth,'bot setup overflow');
