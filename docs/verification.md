@@ -884,3 +884,17 @@ kept generated browser screenshots out of the working tree.
 The full race suite also passed the same 258 tests with those fixtures enabled.
 Container builds, release publishing and a remote CI rerun were not performed;
 no push or deployment was requested.
+
+## Fireworks acceptance after Sessions navigation fix — 5 December 2026
+
+Restricting the empty-list redirect to `/` left the fireworks browser test
+expecting `/matches/new` after clicking Sessions. The test now waits for
+`/matches` and `.match-list`, while retaining the checks that navigation removes
+the match panel and fireworks and produces no CSP violations. Production
+navigation behavior is unchanged by this test correction.
+
+Build and vet passed. Both `go test ./... -count=1` and
+`go test -race ./... -count=1` passed 258 tests with a disposable loopback
+PostgreSQL 17 database, Brave/Chromium, and real
+Stockfish and Patricia engines enabled. Live Gateway/Caddy acceptance, Maia
+HTTP acceptance, and image builds were not repeated for this assertion change.
