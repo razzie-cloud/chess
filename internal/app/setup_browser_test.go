@@ -98,3 +98,30 @@ const resource=performance.getEntriesByType('resource').filter(r=>r.name.include
 	}
 	b.AssertNoErrors()
 }
+
+func TestBrowserCreatorWidths(t *testing.T) {
+	f := newHTTPFixture(t, httpStore(t))
+	b := browserFixture(t, f)
+	b.Call("Network.enable", nil)
+	for _, lang := range []string{"en", "hu"} {
+		b.Call("Network.setExtraHTTPHeaders", map[string]any{"headers": map[string]string{"Accept-Language": lang}})
+		for _, theme := range []string{"light", "dark"} {
+			b.Call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": theme}}})
+			for _, width := range []int{390, 768, 1440, 1920} {
+				b.Viewport(width, 1000)
+				for _, variant := range []struct{ mode, path string }{{"standard", "/matches/new"}, {"chess960", "/matches/new?mode=chess960"}, {"custom", "/create"}} {
+					b.Navigate(f.cfg.Origin + variant.path)
+					b.Run(`await wait(()=>document.querySelector('[data-square=a8]'));await frame();
+ assert(document.documentElement.lang===` + browser.Quote(lang) + `,'language');
+ const box=s=>el(s).getBoundingClientRect(),frameBox=box('.setup-heading'),board=box('.setup-position .board-b72b1'),side=box('.setup-sidebar'),create=box('.setup-create');
+ assert(document.documentElement.scrollWidth<=document.documentElement.clientWidth,'creator overflow');
+ assert(Math.abs(board.left-frameBox.left)<1&&Math.abs(side.right-frameBox.right)<1&&Math.abs(create.right-frameBox.right)<1,'creator edges '+JSON.stringify({frameBox,board,side,create}));
+ const position=box('.setup-position');
+ assert(Math.abs(board.width-position.width)<9,'board fills its column within chessboard.js square rounding');
+ if(innerWidth<=850)assert(Math.abs(position.width-frameBox.width)<1,'stacked board fills frame');
+ else assert(position.width>480,'desktop board grows with frame');`)
+				}
+			}
+		}
+	}
+}

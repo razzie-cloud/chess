@@ -898,3 +898,12 @@ Build and vet passed. Both `go test ./... -count=1` and
 PostgreSQL 17 database, Brave/Chromium, and real
 Stockfish and Patricia engines enabled. Live Gateway/Caddy acceptance, Maia
 HTTP acceptance, and image builds were not repeated for this assertion change.
+
+## Creator widths
+
+Checked the normal, Fischer random and custom creators in Brave at 390, 768,
+1440 and 1920 pixels in English and Hungarian, in light and dark themes.
+The board starts at the heading edge and the settings and creation action
+reach the opposite edge. The rendered board fills its column within one
+pixel of rounding per square. Reviewed screenshots and refreshed desktop
+examples. The puzzle preparation command verified the committed collection.
