@@ -138,7 +138,7 @@ func TestChessLocalizedPublicMatchAndPuzzles(t *testing.T) {
 	requireLocalized(t, response(f.handler, ownerRequest("/puzzles")), 200, "hu", "RazChess mattfeladványok", "51. mattfeladvány · Megoldásra vár")
 	const puzzlePath = "/puzzles/razchess-mates-v1/50"
 	w = response(f.handler, ownerRequest(puzzlePath))
-	requireLocalized(t, w, 200, "hu", "<h1>51. mattfeladvány</h1>", "Adj mattot 2 lépésben sötéttel.", "Sötét lép")
+	requireLocalized(t, w, 200, "hu", "<h1>RazChess mattfeladványok 51.</h1>", "Matt 2 lépésben", "Sötéttel játszol")
 	def, err := storage.Definition(t.Context(), razchessCollection, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestChessLocalizedPublicMatchAndPuzzles(t *testing.T) {
 	r.Header.Set("Accept-Language", "hu")
 	f.sign(r, f.owner, false)
 	w = response(f.handler, r)
-	requireLocalized(t, w, 200, "hu", `id="puzzle-state"`, "Még 1 lépés", "Sötét lép")
+	requireLocalized(t, w, 200, "hu", `id="puzzle-state"`, "Még 1 lépés", "Sötéttel játszol")
 	if strings.Contains(w.Body.String(), "<html") {
 		t.Fatal("puzzle move rendered a full document")
 	}

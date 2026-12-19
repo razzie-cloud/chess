@@ -17,14 +17,14 @@ import (
 )
 
 type PuzzleView struct {
-	Collections                                  []collectionView
-	Collection                                   *collectionView
-	State                                        puzzle.PlayState
-	Branches                                     []BranchView
-	Slot, Mate                                   int
-	Title, Solver, Digest, CollectionID, NextURL string
-	Done                                         bool
-	ActiveBranches, CompletedLines               int
+	Collections                           []collectionView
+	Collection                            *collectionView
+	State                                 puzzle.PlayState
+	Branches                              []BranchView
+	Slot, Mate                            int
+	Solver, Digest, CollectionID, NextURL string
+	Done                                  bool
+	CompletedLines                        int
 }
 type collectionView struct {
 	web.Language
@@ -34,8 +34,8 @@ type collectionView struct {
 type BranchView struct {
 	web.Language
 	puzzle.Board
-	Solver, Base, PathJSON, Label, CheckSquare, Turn string
-	Legal                                            []string
+	Solver, Base, PathJSON, Label, Defense, CheckSquare string
+	Legal                                               []string
 }
 
 func (s *Server) puzzleRoutes(p *http.ServeMux) {
@@ -117,9 +117,8 @@ func puzzleTitle(locale web.Language, collection, title string, slot int) string
 func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.PlayState) (Page, error) {
 	p := s.page(r, "")
 	collection := r.PathValue("collection")
-	p.Title = puzzleTitle(p.Language, collection, d.Title, d.Slot)
 	p.Base = "/puzzles/" + collection + "/" + strconv.Itoa(d.Slot)
-	v := PuzzleView{Title: p.Title, Mate: d.Mate, Solver: d.Solver, Digest: d.Digest, Slot: d.Slot, CollectionID: collection, State: state}
+	v := PuzzleView{Mate: d.Mate, Solver: d.Solver, Digest: d.Digest, Slot: d.Slot, CollectionID: collection, State: state}
 	all, err := s.store.Collections(r.Context(), p.User.ID)
 	if err != nil {
 		return p, err
@@ -128,6 +127,11 @@ func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.P
 		if c.ID != collection {
 			continue
 		}
+		name := c.Title
+		if c.ID == razchessCollection {
+			name = p.T(name)
+		}
+		p.Title = p.T("%s %d", name, d.Slot+1)
 		// Prefer later puzzles; wrap to the first remaining undone puzzle.
 		for _, slot := range c.Slots {
 			if slot.Slot == d.Slot {
@@ -151,23 +155,23 @@ func (s *Server) puzzleData(r *http.Request, d puzzle.Definition, state puzzle.P
 		branch.PathJSON = string(path)
 		if b.Done {
 			v.CompletedLines++
-		} else {
-			v.ActiveBranches++
 		}
-		if len(b.Path) == 0 {
-			branch.Label = p.T("Starting position")
-		} else if g, e := game.Replay(d.FEN, b.Path, false); e == nil {
+		if g, e := game.Replay(d.FEN, b.Path, false); len(b.Path) > 0 && e == nil {
 			var labels []string
 			for _, m := range g.Moves {
 				labels = append(labels, m.SAN)
 			}
 			branch.Label = strings.Join(labels, " ")
+			// Each published proof has at most one fork. Keep its reply as the
+			// selector label even after the player delivers mate.
+			for i := 1; i < len(labels); i += 2 {
+				if node, err := puzzle.Lookup(d, b.Path[:i-1]); err == nil && len(node.Replies) > 1 {
+					branch.Defense = labels[i]
+					break
+				}
+			}
 		}
 		if board, e := game.ValidateFEN(b.FEN); e == nil {
-			branch.Turn = "White"
-			if board.SideToMove == chess.Black {
-				branch.Turn = "Black"
-			}
 			if check, _ := board.IsCheckOrMate(); check {
 				for square, piece := range board.Piece {
 					if piece.Type() == chess.King && piece.Color() == board.SideToMove {

@@ -35,7 +35,7 @@ func TestBrowserPuzzlePromotionDialog(t *testing.T) {
 		b.Navigate(f.cfg.Origin + "/puzzles/razchess-mates-v1/" + tc.slot)
 		b.Run(`await wait(()=>document.querySelector('#board-root img'));`)
 		dragBoard(b, "#board-root", tc.from, tc.to)
-		b.Run(`await wait(()=>el('#puzzle-promotion').open);`)
+		b.Run(`await wait(()=>el('#puzzle-promotion').open && !jQuery(':animated').length);`)
 		checkPromotionDialog(t, b, "puzzle-promotion", tc.color)
 		b.Escape()
 		b.Run(`assert(!el('#puzzle-promotion').open,'Escape kept promotion open');assert(el('#puzzle-state').dataset.revision==='0','cancel sent a move');`)

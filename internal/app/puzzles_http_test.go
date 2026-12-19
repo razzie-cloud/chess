@@ -37,7 +37,7 @@ func TestPuzzleCollectionsContainNumbersPreviewsAndImmediatePlay(t *testing.T) {
 	r := httptest.NewRequest("GET", f.cfg.Origin+"/puzzles/razchess-mates-v1/50", nil)
 	f.sign(r, f.owner, false)
 	w := response(f.handler, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "<h1>Mate challenge 51</h1>") || !strings.Contains(w.Body.String(), "Mate in 2, playing Black") || !strings.Contains(w.Body.String(), "Black to move") || !strings.Contains(w.Body.String(), "/static/pieces/bN.png") || !strings.Contains(w.Body.String(), `class="puzzle-move sidebar-section"`) || strings.Contains(w.Body.String(), "/attempts") || strings.Contains(w.Body.String(), "puzzle-menu") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "<title>RazChess mates 51 · Chess · Razzie Cloud</title>") || !strings.Contains(w.Body.String(), "<h1>RazChess mates 51</h1>") || !strings.Contains(w.Body.String(), "Mate in 2") || !strings.Contains(w.Body.String(), "You play Black") || !strings.Contains(w.Body.String(), "/static/pieces/bN.png") || !strings.Contains(w.Body.String(), `class="puzzle-move"`) || strings.Contains(w.Body.String(), "/attempts") || strings.Contains(w.Body.String(), "puzzle-menu") {
 		t.Fatal("puzzle did not open ready to play")
 	}
 }
@@ -157,7 +157,7 @@ func TestPuzzleSignedFullStateAcrossReplicasAndPrivateProgress(t *testing.T) {
 				if strings.Fields(board.FEN)[1] == "b" {
 					turn, piece = "Black", "bN"
 				}
-				if !strings.Contains(fragment[1], turn+" to move") || !strings.Contains(fragment[1], "/static/pieces/"+piece+".png") {
+				if !strings.Contains(w.Body.String(), "You play "+turn) || !strings.Contains(w.Body.String(), "/static/pieces/"+piece+`.png" alt="" data-active="true"`) {
 					t.Fatal("updated branch status disagrees with canonical position")
 				}
 			}

@@ -43,7 +43,7 @@
     if (!panel) return;
     const state = panel.querySelector('#puzzle-state'), message = panel.querySelector('#puzzle-message'), promotion = panel.querySelector('#puzzle-promotion');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let pending = false, stopped = false, choice, previousFocus, generation = 0;
+    let flipped = false, pending = false, stopped = false, choice, previousFocus, generation = 0;
     const controls = () => state.querySelectorAll('form button, form input').forEach(control => { control.disabled = pending || stopped; });
     const highlight = element => {
       element.querySelectorAll('.last-move,.in-check,.annotated').forEach(square => square.classList.remove('last-move', 'in-check', 'annotated'));
@@ -73,7 +73,7 @@
       const id = element.dataset.branch;
       if (boards.has(id)) return;
       const read = () => element.querySelector('.branch-state').dataset;
-      const board = Chessboard(element.querySelector('.board'), {position: read().fen, orientation: element.dataset.solver === 'b' ? 'black' : 'white', draggable: true, pieceTheme: '/static/pieces/{piece}.png', moveSpeed: reduced ? 0 : 150,
+      const board = Chessboard(element.querySelector('.board'), {position: read().fen, orientation: (element.dataset.solver === 'b') !== flipped ? 'black' : 'white', draggable: true, pieceTheme: '/static/pieces/{piece}.png', moveSpeed: reduced ? 0 : 150,
         onDragStart: (_, piece) => !pending && !stopped && read().done !== 'true' && piece[0] === element.dataset.solver,
         onDrop: (from, to) => {
           const options = (JSON.parse(read().legal || '[]') || []).filter(move => move.startsWith(from + to));
@@ -93,14 +93,32 @@
       element.querySelector('form')?.addEventListener('submit', event => { event.preventDefault(); send(event.currentTarget); }, {signal});
       highlight(element); castles(element);
     };
-    const apply = html => {
+    const showBranch = element => {
+      const wasHidden = element.hidden;
+      state.querySelectorAll('.branch').forEach(branch => { branch.hidden = branch !== element; });
+      state.querySelectorAll('.defenses button').forEach(button => button.setAttribute('aria-pressed', button.getAttribute('aria-controls') === element.id));
+      if (wasHidden) boards.get(element.dataset.branch).board.resize();
+      highlight(element);
+    };
+    state.addEventListener('click', event => {
+      if (pending) return;
+      const button = event.target.closest('.defenses button');
+      if (button) {
+        message.textContent = '';
+        showBranch(document.getElementById(button.getAttribute('aria-controls')));
+      }
+      if (event.target.closest('[data-puzzle-flip]')) {
+        flipped = !flipped;
+        boards.forEach(({board}) => board.flip());
+        highlight(state.querySelector('.branch:not([hidden])'));
+      }
+    }, {signal});
+    const apply = (html, played) => {
       const next = new DOMParser().parseFromString(html, 'text/html').querySelector('#puzzle-state');
       if (!next) throw new Error('Puzzle state unavailable');
       const completed = next.dataset.done === 'true' && state.dataset.done !== 'true';
       if (promotion.open) promotion.close();
-      const overview = state.querySelector('#puzzle-overview'), incomingOverview = next.querySelector('#puzzle-overview');
-      overview.remove();
-      incomingOverview.remove();
+      state.querySelector('#puzzle-overview').replaceWith(next.querySelector('#puzzle-overview'));
       const incomingIDs = new Set([...next.querySelectorAll('.branch')].map(element => element.dataset.branch));
       state.querySelectorAll('.branch').forEach(element => {
         const id = element.dataset.branch;
@@ -112,15 +130,21 @@
         const before = existing.querySelector('.branch-state'), after = incoming.querySelector('.branch-state');
         const changed = before.dataset.fen !== after.dataset.fen;
         before.replaceWith(after); existing.className = incoming.className;
-        if (incoming.querySelector('form')) existing.querySelector('form').elements.uci.value = '';
-        else existing.querySelector('form')?.remove();
+        if (!incoming.querySelector('form')) {
+          existing.querySelector('.manual')?.remove();
+          existing.querySelector('.puzzle-castles')?.remove();
+        } else if (changed) existing.querySelector('form').elements.uci.value = '';
         if (changed) boards.get(id).board.position(after.dataset.fen, !reduced);
         highlight(existing); castles(existing);
       });
-      state.querySelector('.puzzle-sidebar').prepend(overview);
       state.dataset.state = next.dataset.state; state.dataset.revision = next.dataset.revision; state.dataset.done = next.dataset.done;
-      state.querySelector('.puzzle-summary').replaceWith(incomingOverview.querySelector('.puzzle-summary'));
-      state.querySelector('#puzzle-navigation').replaceWith(incomingOverview.querySelector('#puzzle-navigation'));
+      const active = played.isConnected && (completed || played.querySelector('form')) ? played : state.querySelector('.branch:has(form)');
+      showBranch(active);
+      if (active !== played) {
+        const controls = state.querySelector('.defenses');
+        controls.querySelector('[aria-pressed=true]').focus({preventScroll: true});
+        controls.scrollIntoView({block: 'nearest'});
+      }
       htmx.process(state);
       document.dispatchEvent(new CustomEvent('chess:navigation', {detail: state}));
       if (completed) fireworks.play();
@@ -147,7 +171,7 @@
           if (response.status === 422) new Audio('/static/sounds/illegal.ogg').play().catch(() => {});
           return;
         }
-        apply(html); accepted = true; message.textContent = '';
+        apply(html, element); accepted = true; message.textContent = '';
         new Audio('/static/sounds/' + (state.dataset.done === 'true' ? 'game-over' : 'move') + '.ogg').play().catch(() => {});
       } catch (error) { if (error.name !== 'AbortError' && !signal.aborted) message.textContent = chessText('puzzleInterrupted'); }
       finally { pending = false; if (!signal.aborted) { if (!accepted && element.isConnected) restore(element); controls(); } }

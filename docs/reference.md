@@ -44,7 +44,15 @@ setup choices. Sessions and Archive show the latest stored position on each
 match card. Their navigation labels replace redundant page headings, as on the
 Puzzles overview. Puzzle collections use plain sections with horizontal dividers;
 number previews work on hover or keyboard focus. Match moves and access-link
-management live beside the board, with Game menu beside the match title.
+management live beside the board. Flip board and Game menu sit beside the
+match title. Manual move entry expands on demand.
+
+Puzzle titles use the collection name and one-based puzzle number. The goal
+and solver color appear above a single visible board. When a
+move reveals multiple defenses, the reply buttons show each line's status
+and the completed count. Finishing a line selects an unfinished defense.
+Players can revisit locked lines and flip all positions together. The move
+sequence, remaining moves and manual entry sit below the board.
 
 All three creators place a board beside position context and match details on
 wide screens, stacking on smaller screens. Normal and Fischer random creators

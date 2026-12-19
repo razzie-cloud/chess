@@ -67,7 +67,7 @@ func screenshot(t *testing.T, b *browser.Browser, name string) {
 
 func checkCompactControls(t *testing.T, b *browser.Browser, menu, name string) {
 	t.Helper()
-	b.Run(`for(const group of document.querySelectorAll('[role=group]')){const input=group.querySelector('input'),button=group.querySelector('button');if(!input||!button)continue;const a=input.getBoundingClientRect(),z=button.getBoundingClientRect();assert(Math.abs(a.top-z.top)<2&&Math.abs(a.bottom-z.bottom)<2,'move group alignment');assert(a.width>=80,'move input too narrow');}const menu=el('#` + menu + `'),trigger=el('[popovertarget="` + menu + `"]');trigger.scrollIntoView({block:'center'});await frame();trigger.click();await frame();const anchor=trigger.getBoundingClientRect(),popup=menu.getBoundingClientRect();assert(Math.abs(popup.left-anchor.left)<2||Math.abs(popup.right-anchor.right)<2,'menu detached horizontally');assert(Math.abs(popup.top-anchor.bottom)<2||Math.abs(popup.bottom-anchor.top)<2,'menu detached vertically');assert(popup.top>=0&&popup.bottom<=innerHeight&&popup.left>=0&&popup.right<=innerWidth,'menu outside viewport '+JSON.stringify({popup,anchor,width:innerWidth,height:innerHeight}));const items=[...menu.querySelectorAll('nav a,nav button')];assert(items.length===(document.querySelector('#move-form')?8:7),'missing game actions');const first=items[0].getBoundingClientRect(),color=getComputedStyle(items[1]).color;for(const item of items){if(!item.disabled)assert(getComputedStyle(item).color===color,'menu text colors differ');const box=item.getBoundingClientRect();assert(Math.abs(box.left-first.left)<2&&Math.abs(box.width-first.width)<2,'menu item alignment');assert(box.height>=36,'menu target too small');}items[0].focus();assert(document.activeElement===items[0],'menu keyboard focus');assert(menu.getBoundingClientRect().right<=innerWidth,'menu overflow');`)
+	b.Run(`if(document.querySelector('.manual'))el('.manual').open=true;for(const group of document.querySelectorAll('[role=group]')){const input=group.querySelector('input'),button=group.querySelector('button');if(!input||!button)continue;const a=input.getBoundingClientRect(),z=button.getBoundingClientRect();assert(Math.abs(a.top-z.top)<2&&Math.abs(a.bottom-z.bottom)<2,'move group alignment');assert(a.width>=80,'move input too narrow');}const menu=el('#` + menu + `'),trigger=el('[popovertarget="` + menu + `"]');trigger.scrollIntoView({block:'center'});await frame();trigger.click();await frame();const anchor=trigger.getBoundingClientRect(),popup=menu.getBoundingClientRect();assert(Math.abs(popup.left-anchor.left)<2||Math.abs(popup.right-anchor.right)<2,'menu detached horizontally');assert(Math.abs(popup.top-anchor.bottom)<2||Math.abs(popup.bottom-anchor.top)<2,'menu detached vertically');assert(popup.top>=0&&popup.bottom<=innerHeight&&popup.left>=0&&popup.right<=innerWidth,'menu outside viewport '+JSON.stringify({popup,anchor,width:innerWidth,height:innerHeight}));const items=[...menu.querySelectorAll('nav a,nav button')];assert(document.querySelector('.match-heading [data-flip]')&&items.length===(document.querySelector('#move-form')?7:6),'missing game actions');const first=items[0].getBoundingClientRect(),color=getComputedStyle(items[1]).color;for(const item of items){if(!item.disabled)assert(getComputedStyle(item).color===color,'menu text colors differ');const box=item.getBoundingClientRect();assert(Math.abs(box.left-first.left)<2&&Math.abs(box.width-first.width)<2,'menu item alignment');assert(box.height>=36,'menu target too small');}items[0].focus();assert(document.activeElement===items[0],'menu keyboard focus');assert(menu.getBoundingClientRect().right<=innerWidth,'menu overflow');`)
 	screenshot(t, b, name)
 	b.Run(`
 const menu=el('#` + menu + `'),trigger=el('[popovertarget="` + menu + `"]');
@@ -107,7 +107,7 @@ func TestBrowserPersistentBoardAndCSP(t *testing.T) {
 	}
 	b := browserFixture(t, f)
 	b.Navigate(f.cfg.Origin + "/matches/" + created.ID)
-	b.Run(`await wait(()=>document.querySelectorAll('#match-board img').length===32);assert(window.cspErrors.length===0,JSON.stringify(cspErrors));window.originalBoard=el('#match-board');window.originalDialog=el('#promotion');el('[popovertarget=game-menu]').click();el('input[name=uci]').focus();`)
+	b.Run(`await wait(()=>document.querySelectorAll('#match-board img').length===32);assert(window.cspErrors.length===0,JSON.stringify(cspErrors));window.originalBoard=el('#match-board');window.originalDialog=el('#promotion');el('.manual summary').click();el('[popovertarget=game-menu]').click();el('input[name=uci]').focus();`)
 	// Thirty unchanged polls exercise the production endpoint and HTMX path without waiting thirty seconds.
 	b.Run(`for(let i=0;i<30;i++){const state=JSON.parse(el('#match-state').dataset.state);const res=await fetch(el('#match-panel').dataset.base+'/state?'+new URLSearchParams({revision:state.revision,viewers:state.viewers}),{headers:{'HX-Request':'true'}});assert(res.status===204,'unchanged response');}assert(el('#match-board')===originalBoard,'board remounted');assert(el('#promotion')===originalDialog,'dialog remounted');assert(el('#game-menu').matches(':popover-open'),'menu closed');assert(document.activeElement===el('input[name=uci]'),'focus lost');el('#game-menu').hidePopover();el('input[name=uci]').value='e2e4';el('#move-form').requestSubmit();await wait(()=>JSON.parse(el('#match-state').dataset.state).revision===2);assert(el('#match-board')===originalBoard,'move remounted');assert(JSON.parse(el('#match-state').dataset.state).fen.includes(' b '),'move did not apply');`)
 	snap, e := s.Snapshot(ctx, created.ID, store.Auth{Session: session})
@@ -170,21 +170,36 @@ func TestBrowserGuestBootstrapAndPuzzleBranches(t *testing.T) {
 			}
 		}
 	}
-	b.Navigate(f.cfg.Origin + "/puzzles/razchess-mates-v1/9")
-	def, e := s.Definition(ctx, "razchess-mates-v1", 9)
-	if e != nil {
-		t.Fatal(e)
-	}
-	b.Run(`await wait(()=>document.querySelector('.branch .board img'));const form=el('.puzzle-move');form.elements.uci.value=` + browser.Quote(def.Root.Move) + `;form.requestSubmit();await wait(()=>document.querySelectorAll('.branch').length===2);window.childBoard=el('#board-root-2');`)
-	for _, theme := range []string{"light", "dark"} {
-		b.Call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": theme}}})
-		for _, width := range []int{320, 390, 768, 1440} {
-			b.Viewport(width, 1000)
-			b.Run(`await frame();assert(document.documentElement.scrollWidth<=innerWidth,'puzzle overflow');assert(cspErrors.length===0,JSON.stringify(cspErrors));const boards=[...document.querySelectorAll('.branch .board')];assert(boards.length===2,'defense boards');for(const branch of document.querySelectorAll('.branch')){const board=branch.querySelector('.board').getBoundingClientRect(),side=branch.querySelector('.puzzle-sidebar').getBoundingClientRect();if(innerWidth>700)assert(side.left>board.right&&Math.abs(side.top-board.top)<2,'puzzle sidebar alignment');else assert(side.top>=board.bottom,'mobile puzzle sidebar');}assert(el('.puzzle-sidebar').contains(el('#puzzle-navigation'))&&el('.puzzle-sidebar').contains(el('.puzzle-summary')),'puzzle overview outside sidebar');`)
-			screenshot(t, b, fmt.Sprintf("puzzle-%s-%d", theme, width))
+	b.Call("Network.enable", nil)
+	for _, language := range []string{"en", "hu"} {
+		b.Call("Network.setExtraHTTPHeaders", map[string]any{"headers": map[string]string{"Accept-Language": language}})
+		b.Navigate(f.cfg.Origin + "/puzzles/razchess-mates-v1/9")
+		def, e := s.Definition(ctx, "razchess-mates-v1", 9)
+		if e != nil {
+			t.Fatal(e)
 		}
+		b.Run(`await wait(()=>document.querySelector('.branch .board img'));const form=el('.puzzle-move');form.elements.uci.value=` + browser.Quote(def.Root.Move) + `;form.requestSubmit();await wait(()=>document.querySelectorAll('.branch').length===2);window.childBoard=el('#board-root-2');`)
+		for _, theme := range []string{"light", "dark"} {
+			b.Call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": theme}}})
+			for _, width := range []int{320, 390, 768, 1440} {
+				b.Viewport(width, 1000)
+				b.Run(`await frame();assert(document.documentElement.scrollWidth<=innerWidth,'puzzle overflow');assert(cspErrors.length===0,JSON.stringify(cspErrors));const boards=[...document.querySelectorAll('.branch .board')];assert(boards.length===2,'defense boards');
+const buttons=[...document.querySelectorAll('.defenses button')];
+assert(buttons.length===2 && buttons.every(b=>b.textContent.trim()),'defense labels missing');
+for(const i of [1,0]){
+ buttons[i].click();
+ await frame();
+ const shown=boards.filter(b=>b.offsetWidth);
+ assert(shown.length===1 && shown[0]===boards[i],'wrong active defense');
+ const board=shown[0].getBoundingClientRect(), controls=el('.defenses').getBoundingClientRect();
+ assert(controls.bottom<=board.top && Math.abs(controls.left-board.left)<2,'defense alignment');
+}
+`)
+				screenshot(t, b, fmt.Sprintf("puzzle-%s-%s-%d", language, theme, width))
+			}
+		}
+		b.Run(`const form=el('#branch-root-1 form');form.elements.uci.value=` + browser.Quote(def.Root.Replies[0].Next.Move) + `;form.requestSubmit();await wait(()=>Number(el('#puzzle-state').dataset.revision)===2);assert(childBoard===el('#board-root-2'),'sibling board replaced');`)
 	}
-	b.Run(`const form=el('#branch-root-1 form');form.elements.uci.value=` + browser.Quote(def.Root.Replies[0].Next.Move) + `;form.requestSubmit();await wait(()=>Number(el('#puzzle-state').dataset.revision)===2);assert(childBoard===el('#board-root-2'),'sibling board replaced');`)
 	b.AssertNoErrors()
 	// Editor preserves all FEN counters and readonly export URLs require the selected branch.
 	fen := "7k/8/5KQ1/8/8/8/8/8 w - - 17 23"
